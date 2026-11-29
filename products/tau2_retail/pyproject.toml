@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tau2-retail"
+version = "0.0.1"
+description = "tau2-bench's built-in text agent on retail tasks, as an improveloop Product."
+license = "MIT"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "improveloop",
+    "tau2-baseline",
+    "tau2 @ git+https://github.com/sierra-research/tau2-bench@768f3d8fe8528b4f32a5096f9ed008ae50f48ead",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["tau2_retail"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

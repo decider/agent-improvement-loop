@@ -1,0 +1,179 @@
+"""Study design: the pre-registration, and the paired run requests it generates.
+
+A design is hashed and written once with ``Store.put_design``; its hash is
+also logged in the findings log. If the stored design later differs from the
+registered hash, verdicts on the study are inconclusive.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ..boundary import Limits, ModelRoute, RunRequest
+from ..levers import LeverManifest
+from ..records import ScenarioRef, canonical_sha256
+from ..store import IndexEntry, Store
+from . import heldout
+from .evidence import now, scenario_key
+
+COST_PER_PAIR = "cost_per_pair"
+REGISTERED = "design_registered"
+ARMS = ("control", "treatment")
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class PrimaryMetric(_Strict):
+    check: str = Field(description="Name of an outcome check.")
+    denominator: Literal["known_pairs", "all_pairs"] = Field(
+        default="known_pairs",
+        description="known_pairs: pairs with both outcomes known. all_pairs: every pair except invalid setup, "
+        "a censored or unknown outcome counted as not passing (zero-filled).",
+    )
+
+
+class Guardrail(_Strict):
+    metric: str = Field(description=f"A check name, or '{COST_PER_PAIR}' for the run cost in USD.")
+    higher_is_better: bool = Field(
+        default=True, description=f"Direction of better. Defaults to false for '{COST_PER_PAIR}' (lower cost is better)."
+    )
+    max_regression: float = Field(ge=0, description="Largest allowed mean paired worsening.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _cost_default(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("metric") == COST_PER_PAIR and "higher_is_better" not in data:
+            return {**data, "higher_is_better": False}
+        return data
+
+
+def guardrail_problems(design: "StudyDesign") -> list[str]:
+    """Guardrails that point the wrong way. Checked before a new study is registered."""
+    return [f"guardrail {COST_PER_PAIR} must have higher_is_better: false (lower cost is better)"
+            for g in design.guardrails if g.metric == COST_PER_PAIR and g.higher_is_better]
+
+
+class StudyDesign(_Strict):
+    study_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    kind: Literal["ab", "aa", "integration"] = "ab"
+    hypothesis: str = Field(min_length=10)
+    lever: str | None = Field(default=None, description="The one lever changed; None for an A/A.")
+    delta: dict[str, Any] = Field(default_factory=dict, description="Config the treatment changes.")
+    base_config: dict[str, Any] = Field(default_factory=dict)
+    primary: PrimaryMetric
+    disproved_if: str = Field(min_length=5, description="The result that would disprove the hypothesis.")
+    min_effect: float = Field(default=0.0, ge=0, description="A mean paired difference below this disproves it.")
+    guardrails: tuple[Guardrail, ...]
+    sample_floor: int = Field(ge=1)
+    stop_rule: str = Field(min_length=5)
+    scenarios: tuple[ScenarioRef, ...] = Field(min_length=1)
+    seeds: tuple[int | None, ...] = (None,)
+    replicates: int = Field(default=1, ge=1)
+    parent_revision: str
+    parent_scenarios: tuple[ScenarioRef, ...] = Field(min_length=1, description="The original (root) scenario set.")
+    routes: tuple[ModelRoute, ...] = ()
+    limits: Limits = Limits()
+    confidence: float = Field(default=0.95, gt=0, lt=1)
+    bootstrap_samples: int = Field(default=2000, ge=100)
+    bootstrap_seed: int = 0
+
+    @model_validator(mode="after")
+    def _rules(self) -> "StudyDesign":
+        if self.kind == "aa":
+            if self.delta or self.lever:
+                raise ValueError("an A/A design changes nothing: no lever and an empty delta")
+        elif not self.delta or not self.lever:
+            raise ValueError("an A/B or integration design names one lever and a non-empty delta")
+        if COST_PER_PAIR not in {g.metric for g in self.guardrails}:
+            raise ValueError(f"guardrails must include {COST_PER_PAIR}")
+        keys = [scenario_key(s) for s in self.scenarios]
+        if len(set(keys)) != len(keys) or len(set(self.seeds)) != len(self.seeds):
+            raise ValueError("scenarios and seeds must be unique")
+        if self.kind == "integration" and set(keys) != {scenario_key(s) for s in self.parent_scenarios}:
+            raise ValueError("an integration design runs exactly the original (root) scenarios")
+        return self
+
+    def sha256(self) -> str:
+        return canonical_sha256(self.model_dump(mode="json"))
+
+    def arm_config(self, arm: str) -> dict[str, Any]:
+        return dict(self.base_config) if arm == "control" else {**self.base_config, **self.delta}
+
+    def check_levers(self, manifest: LeverManifest) -> list[str]:
+        """Problems with the delta against a levers file: unknown lever, keys outside it, pinned models."""
+        if self.lever is None:
+            return []
+        lever = next((lv for lv in manifest.levers if lv.id == self.lever), None)
+        if lever is None:
+            return [f"unknown lever {self.lever}"]
+        problems = [f"{k} is not a config key of {lever.id}" for k in self.delta if k not in lever.config_keys]
+        problems += [f"{k} sets a pinned model" for k in self.delta if k.startswith("model.") and k[6:] in manifest.model_pins]
+        return problems
+
+    def run_id(self, arm: str, scenario: ScenarioRef, seed: int | None, replicate: int) -> str:
+        sid = re.sub(r"[^A-Za-z0-9_.-]", "_", scenario.id)
+        return f"{self.study_id}--{arm}--{sid}.v{scenario.version}--s{seed}--r{replicate}"
+
+    def planned(self) -> list[tuple[RunRequest, IndexEntry]]:
+        """Paired requests: same scenario, seed and replicate; configs differ only by the delta."""
+        out = []
+        for scenario in self.scenarios:
+            for seed in self.seeds:
+                for rep in range(self.replicates):
+                    for arm in ARMS:
+                        rid = self.run_id(arm, scenario, seed, rep)
+                        out.append((
+                            RunRequest(run_id=rid, scenario=scenario, seed=seed, config=self.arm_config(arm),
+                                       routes=self.routes, limits=self.limits),
+                            IndexEntry(run_id=rid, study_id=self.study_id, arm=arm, scenario=scenario,
+                                       seed=seed, replicate=rep, kind=self.kind),
+                        ))
+        return out
+
+
+def register(store: Store, design: StudyDesign, *, at: str | None = None) -> str:
+    """Write the design once and log its hash. Same design again is a no-op."""
+    digest = design.sha256()
+    store.put_design(design.study_id, {"sha256": digest, "design": design.model_dump(mode="json")})
+    if not registered_hashes(store, design.study_id):
+        store.add_finding({"kind": REGISTERED, "study_id": design.study_id, "design_sha256": digest, "at": at or now()})
+    return digest
+
+
+def registered_hashes(store: Store, study_id: str) -> list[str]:
+    return [f["design_sha256"] for f in store.findings() if f.get("kind") == REGISTERED and f["study_id"] == study_id]
+
+
+def plan(store: Store, design: StudyDesign, *, manifest: LeverManifest | None = None,
+         by: str = "loop", at: str | None = None) -> list[RunRequest]:
+    """Register the design, append its index entries, log held-out runs and return the requests."""
+    if manifest is not None and (problems := design.check_levers(manifest)):
+        raise ValueError(f"design does not fit the levers file: {problems}")
+    register(store, design, at=at)
+    known = {e.run_id for e in store.index(design.study_id)}
+    pairs = design.planned()
+    for _, entry in pairs:
+        if entry.run_id not in known:
+            store.add_index(entry)
+    for scenario in design.scenarios:
+        ids = tuple(r.run_id for r, _ in pairs if r.scenario == scenario)
+        heldout.log_exposure(store, scenario, "run", run_ids=ids, by=by, reason=f"study {design.study_id}", at=at)
+    return [r for r, _ in pairs]
+
+
+def load_design(store: Store, study_id: str) -> tuple[StudyDesign, list[str]]:
+    """The stored design and any integrity problems (edited or unregistered)."""
+    stored = store.get_design(study_id)
+    design = StudyDesign.model_validate(stored["design"])
+    problems = []
+    registered = registered_hashes(store, study_id)
+    if not registered:
+        problems.append("design_not_registered")
+    if design.sha256() != stored.get("sha256") or any(h != design.sha256() for h in registered):
+        problems.append("design_edited")
+    return design, problems

@@ -1,0 +1,81 @@
+# Placebo for the seeded failure: reworded descriptions and sorted tool lists,
+# with the same two tools still missing from every agent.
+version: 1
+entry: triage
+handoff_prefix: transfer_to_
+agents:
+  triage:
+    title: Triage Agent
+    handoff_description: Identifies the customer and routes the request to the right
+      specialist.
+    tools:
+    - get_reservation_details
+    - get_user_details
+    - transfer_to_human_agents
+    handoffs:
+    - flight_info
+    - booking
+    - services
+    - refunds
+    - faq
+  flight_info:
+    title: Flight Information Agent
+    handoff_description: Flight status, delays and alternative flight options.
+    tools:
+    - get_flight_status
+    - get_reservation_details
+    - list_all_airports
+    - search_direct_flight
+    - search_onestop_flight
+    handoffs:
+    - booking
+    - triage
+  booking:
+    title: Booking and Cancellation Agent
+    handoff_description: Handles new bookings, changes to flights or cabins, and cancellations.
+    tools:
+    - book_reservation
+    - calculate
+    - get_reservation_details
+    - get_user_details
+    - list_all_airports
+    - search_direct_flight
+    - search_onestop_flight
+    handoffs:
+    - services
+    - refunds
+    - triage
+  services:
+    title: Passenger and Special Services Agent
+    handoff_description: Passenger details, checked baggage and special service requests
+      on an existing reservation.
+    tools:
+    - calculate
+    - get_reservation_details
+    - get_user_details
+    - update_reservation_baggages
+    - update_reservation_passengers
+    handoffs:
+    - refunds
+    - triage
+  refunds:
+    title: Refunds and Compensation Agent
+    handoff_description: Compensation certificates for delayed or cancelled flights.
+    tools:
+    - calculate
+    - get_flight_status
+    - get_reservation_details
+    - get_user_details
+    - send_certificate
+    handoffs:
+    - faq
+    - triage
+  faq:
+    title: FAQ Agent
+    handoff_description: Answers general policy questions about baggage, cabins and
+      membership.
+    tools:
+    - calculate
+    - list_all_airports
+    handoffs:
+    - triage

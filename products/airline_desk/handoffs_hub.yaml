@@ -1,0 +1,36 @@
+# Alternate roster for the `handoffs` lever: a strict hub. Same agents and
+# tools as handoffs.yaml, but every specialist can only hand back to triage.
+version: 1
+entry: triage
+handoff_prefix: transfer_to_
+agents:
+  triage:
+    title: Triage Agent
+    handoff_description: Identifies the customer and routes the request to the right specialist.
+    tools: [get_user_details, get_reservation_details, transfer_to_human_agents]
+    handoffs: [flight_info, booking, services, refunds, faq]
+  flight_info:
+    title: Flight Information Agent
+    handoff_description: Flight status, delays and alternative flight options.
+    tools: [get_flight_status, search_direct_flight, search_onestop_flight, list_all_airports, get_reservation_details]
+    handoffs: [triage]
+  booking:
+    title: Booking and Cancellation Agent
+    handoff_description: New bookings, flight and cabin changes, and cancellations.
+    tools: [get_user_details, get_reservation_details, search_direct_flight, search_onestop_flight, list_all_airports, book_reservation, update_reservation_flights, cancel_reservation, calculate]
+    handoffs: [triage]
+  services:
+    title: Passenger and Special Services Agent
+    handoff_description: Passenger details, checked baggage and special service requests on an existing reservation.
+    tools: [get_user_details, get_reservation_details, update_reservation_passengers, update_reservation_baggages, calculate]
+    handoffs: [triage]
+  refunds:
+    title: Refunds and Compensation Agent
+    handoff_description: Compensation certificates for delayed or cancelled flights.
+    tools: [get_user_details, get_reservation_details, get_flight_status, send_certificate, calculate]
+    handoffs: [triage]
+  faq:
+    title: FAQ Agent
+    handoff_description: General policy questions such as baggage allowance, cabins and membership rules.
+    tools: [list_all_airports, calculate]
+    handoffs: [triage]

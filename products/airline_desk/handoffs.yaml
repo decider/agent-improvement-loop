@@ -1,0 +1,41 @@
+# The desk's agent roster: who exists, which airline tools each one sees,
+# and who may hand the conversation to whom. Default handoff graph follows
+# OpenAI's customer-service agents demo: triage routes to every specialist,
+# and specialists pass work along to the next likely specialist or back.
+#
+# Each handoff becomes an internal tool named `<handoff_prefix><agent id>`.
+# The desk handles those tools itself; they never reach the environment.
+version: 1
+entry: triage
+handoff_prefix: transfer_to_
+agents:
+  triage:
+    title: Triage Agent
+    handoff_description: Identifies the customer and routes the request to the right specialist.
+    tools: [get_user_details, get_reservation_details, transfer_to_human_agents]
+    handoffs: [flight_info, booking, services, refunds, faq]
+  flight_info:
+    title: Flight Information Agent
+    handoff_description: Flight status, delays and alternative flight options.
+    tools: [get_flight_status, search_direct_flight, search_onestop_flight, list_all_airports, get_reservation_details]
+    handoffs: [booking, triage]
+  booking:
+    title: Booking and Cancellation Agent
+    handoff_description: New bookings, flight and cabin changes, and cancellations.
+    tools: [get_user_details, get_reservation_details, search_direct_flight, search_onestop_flight, list_all_airports, book_reservation, update_reservation_flights, cancel_reservation, calculate]
+    handoffs: [services, refunds, triage]
+  services:
+    title: Passenger and Special Services Agent
+    handoff_description: Passenger details, checked baggage and special service requests on an existing reservation.
+    tools: [get_user_details, get_reservation_details, update_reservation_passengers, update_reservation_baggages, calculate]
+    handoffs: [refunds, triage]
+  refunds:
+    title: Refunds and Compensation Agent
+    handoff_description: Compensation certificates for delayed or cancelled flights.
+    tools: [get_user_details, get_reservation_details, get_flight_status, send_certificate, calculate]
+    handoffs: [faq, triage]
+  faq:
+    title: FAQ Agent
+    handoff_description: General policy questions such as baggage allowance, cabins and membership rules.
+    tools: [list_all_airports, calculate]
+    handoffs: [triage]

@@ -1,0 +1,25 @@
+# Levers for tau2-bench's built-in text agent on the airline domain.
+# Paths are relative to products/tau2_baseline/. The domain policy, tasks,
+# user simulator and graders come from the pinned tau2 package and data, so
+# they are outside this tree; their pins and the code that reads them are
+# protected below.
+version: 1
+product: tau2-baseline
+levers:
+  - id: instructions.agent_system
+    kind: instructions
+    description: The agent's system prompt template; {domain_policy} marks where tau2's policy goes.
+    paths: ["tau2_baseline/prompts/agent_system.md"]
+  - id: settings.agent
+    kind: model_settings
+    description: Sampling settings for the agent model (not the model itself).
+    config_keys: ["agent.temperature", "agent.max_tokens", "agent.reasoning_effort"]
+protected:
+  - "levers.yaml"
+  - "tau2_baseline/data.py"
+  - "tau2_baseline/convert.py"
+  - "tau2_baseline/scripted.py"
+  - "tau2_baseline/routes.py"
+  - "tests/*"
+model_pins:
+  user: openai/gpt-4.1-2025-04-14

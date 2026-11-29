@@ -1,0 +1,10 @@
+# Example value for the `tools.descriptions` lever: `{"tools.descriptions": "example.yaml"}`.
+# Each entry replaces a tool's description, and optionally argument descriptions,
+# as the desk agents see them. The tool itself (tau2's code) does not change.
+cancel_reservation:
+  description: >-
+    Cancel the whole reservation and refund every payment on it. Only call this
+    after checking the cancellation rules in the policy and getting the customer's
+    explicit confirmation.
+  parameters:
+    reservation_id: The six-character reservation ID, such as 'ZFA04Y'.

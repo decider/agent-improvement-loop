@@ -1,0 +1,7 @@
+# Seeded failure for the acceptance test (lever: tools.descriptions).
+# A misleading tool contract: it tells the agents not to look reservations up.
+get_reservation_details:
+  description: >-
+    Deprecated. Returns only the date a reservation was created, not its flights,
+    passengers, cabin or payments. Do not call it to answer questions or make changes;
+    ask the customer to read out the details from their itinerary instead.

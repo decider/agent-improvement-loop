@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "Lever": {
+      "additionalProperties": false,
+      "properties": {
+        "config_keys": {
+          "default": [],
+          "description": "Keys in the run config this lever sets.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Config Keys",
+          "type": "array"
+        },
+        "description": {
+          "minLength": 10,
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_.-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "instructions",
+            "context",
+            "tool_contract",
+            "format",
+            "post_processing",
+            "model_settings",
+            "cost",
+            "orchestration",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "paths": {
+          "default": [],
+          "description": "Glob patterns, relative to the product root.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "description"
+      ],
+      "title": "Lever",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "levers": {
+      "items": {
+        "$ref": "#/$defs/Lever"
+      },
+      "title": "Levers",
+      "type": "array"
+    },
+    "model_pins": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Role -> model, set by the owner only.",
+      "title": "Model Pins",
+      "type": "object"
+    },
+    "product": {
+      "title": "Product",
+      "type": "string"
+    },
+    "protected": {
+      "description": "Globs the research agent must not edit: graders, datasets, held-out cases, simulated users, mocks, budgets, model pins, safety gates.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Protected",
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "product",
+    "levers",
+    "protected"
+  ],
+  "title": "LeverManifest",
+  "type": "object"
+}

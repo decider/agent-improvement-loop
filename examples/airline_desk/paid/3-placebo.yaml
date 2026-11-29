@@ -1,0 +1,103 @@
+# PAID: real models. Measured cost about $4.5 for 96 runs (see docs/acceptance.md).
+study_id: acc-roster-placebo
+kind: ab
+hypothesis: Rewording the roster without restoring the missing tools changes nothing
+  that matters.
+lever: routing.handoffs
+delta:
+  handoffs: handoffs_seeded_placebo.yaml
+base_config:
+  handoffs: handoffs_seeded_broken.yaml
+primary:
+  check: product:reward
+disproved_if: No gain in reward beyond the A/A noise band, or the database guardrail
+  regresses.
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.0
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop and no reruns.
+seeds:
+- 4
+- 5
+- 6
+parent_revision: CURRENT
+scenarios:
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/21
+  version: 1
+- id: tau2-airline/29
+  version: 1
+- id: tau2-airline/32
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/49
+  version: 1
+parent_scenarios:
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/21
+  version: 1
+- id: tau2-airline/29
+  version: 1
+- id: tau2-airline/32
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/49
+  version: 1
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.4
+  timeout_s: 900

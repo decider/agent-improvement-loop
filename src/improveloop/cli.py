@@ -1,0 +1,178 @@
+"""Command line for the loop.
+
+    improveloop study run DESIGN.yaml --project MODULE --root runs/ [--campaign C --max-usd N --workers 4]
+                          [--changed-from GIT_REF]   (parent_revision: CURRENT is filled from the product)
+    improveloop study verdict STUDY --root runs/
+    improveloop summary STUDY --root runs/
+    improveloop review (--study STUDY | RUN_ID ...) --root runs/ --out DIR
+    improveloop census register SPEC.yaml --root runs/
+    improveloop census run SPEC.yaml --root runs/ [--causes CAUSES.yaml]
+    improveloop levers check --levers levers.yaml PATH ...
+
+Every command prints plain text, or JSON with --json. Exit code 1 means refused or failed checks.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+import yaml
+
+from .grading import write_review_packet
+from .levers import load_levers
+from .loop import as_dict, load_design_file, load_project, run_study
+from .store import Store
+from .study import CensusSpec, register_census, run_census, summarize_study, verdict
+
+
+def _print(args: argparse.Namespace, text: str, data: Any) -> None:
+    print(json.dumps(data, indent=2, default=str) if args.json else text)
+
+
+def changed_paths(source_dir: str | Path, ref: str) -> list[str]:
+    """Files changed since ``ref``, relative to ``source_dir`` (``git diff --name-only --relative``).
+    Untracked files and changes outside ``source_dir`` are not listed."""
+    out = subprocess.run(["git", "diff", "--name-only", "--relative", ref], cwd=source_dir,
+                         capture_output=True, text=True, check=True).stdout
+    return [line for line in out.splitlines() if line]
+
+
+def cmd_study_run(args: argparse.Namespace) -> int:
+    if args.project_path:
+        sys.path.insert(0, str(Path(args.project_path).resolve()))
+    project = load_project(args.project)
+    changed = None
+    if args.changed_from:
+        try:
+            changed = changed_paths(project.source_dir, args.changed_from)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"could not list changes from {args.changed_from}: {exc}", file=sys.stderr)
+            return 1
+    result = run_study(project, load_design_file(args.design, project.product), root=args.root, campaign=args.campaign,
+                       max_usd=args.max_usd, max_calls=args.max_calls, workers=args.workers,
+                       changed_paths=changed)
+    _print(args, result.text(), as_dict(result))
+    return 1 if result.problems else 0
+
+
+def cmd_study_verdict(args: argparse.Namespace) -> int:
+    v = verdict(Store(args.root), args.study)
+    text = f"{v.study_id}: {v.decision}" + (f" ({'; '.join(v.reasons)})" if v.reasons else "") + f"\npairs {v.counts}"
+    _print(args, text, v.model_dump(mode="json"))
+    return 0
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    summaries = summarize_study(Store(args.root), args.study)
+    _print(args, "\n".join(s.text() for _, s in sorted(summaries.items())),
+           {k: v.model_dump(mode="json") for k, v in summaries.items()})
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    store = Store(args.root)
+    run_ids = list(args.run_ids)
+    if not run_ids and args.study:
+        run_ids = [e.run_id for e in store.index(args.study)]
+    if not run_ids:
+        print("name a --study or run ids", file=sys.stderr)
+        return 1
+    js, md = write_review_packet(store, run_ids, args.out)
+    _print(args, f"wrote {js} and {md}", {"json": str(js), "markdown": str(md)})
+    return 0
+
+
+def _spec(path: str) -> CensusSpec:
+    return CensusSpec.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+
+
+def cmd_census_register(args: argparse.Namespace) -> int:
+    digest = register_census(Store(args.root), _spec(args.spec))
+    _print(args, f"registered census, sha256 {digest}", {"sha256": digest})
+    return 0
+
+
+def cmd_census_run(args: argparse.Namespace) -> int:
+    causes = None
+    if args.causes:
+        raw = yaml.safe_load(Path(args.causes).read_text(encoding="utf-8")) or {}
+        causes = {unit: (c["label"], c.get("quote")) for unit, c in raw.items()}
+    census = run_census(Store(args.root), _spec(args.spec), causes)
+    data = census.model_dump(mode="json")
+    text = json.dumps({"counts": census.counts(), "stage_rates": census.stage_rates()}, indent=2, default=str)
+    _print(args, text, data)
+    return 0
+
+
+def cmd_levers_check(args: argparse.Namespace) -> int:
+    problems = load_levers(args.levers).check_change(list(args.paths))
+    _print(args, "\n".join(problems) or "ok: every path is a lever and none is protected", {"problems": problems})
+    return 1 if problems else 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="improveloop", description="Run the improvement loop.")
+    p.add_argument("--json", action="store_true", help="print JSON")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    study = sub.add_parser("study").add_subparsers(dest="sub", required=True)
+    run = study.add_parser("run", help="validate, plan, queue, run, grade and decide one study")
+    run.add_argument("design")
+    run.add_argument("--project", required=True, help="module or module:factory giving the product and graders")
+    run.add_argument("--project-path", help="directory to put on sys.path first")
+    run.add_argument("--root", default="runs")
+    run.add_argument("--campaign", default="default")
+    run.add_argument("--max-usd", type=float)
+    run.add_argument("--max-calls", type=int)
+    run.add_argument("--workers", type=int, default=4)
+    run.add_argument("--changed-from", metavar="GIT_REF",
+                     help="refuse unless every file changed since GIT_REF (in the product source) is a lever")
+    run.set_defaults(fn=cmd_study_run)
+    ver = study.add_parser("verdict", help="recompute and log the verdict for a study")
+    ver.add_argument("study")
+    ver.add_argument("--root", default="runs")
+    ver.set_defaults(fn=cmd_study_verdict)
+
+    summ = sub.add_parser("summary", help="per-arm sample summary")
+    summ.add_argument("study")
+    summ.add_argument("--root", default="runs")
+    summ.set_defaults(fn=cmd_summary)
+
+    rev = sub.add_parser("review", help="write a review packet (never regrades)")
+    rev.add_argument("run_ids", nargs="*")
+    rev.add_argument("--study")
+    rev.add_argument("--root", default="runs")
+    rev.add_argument("--out", required=True)
+    rev.set_defaults(fn=cmd_review)
+
+    census = sub.add_parser("census").add_subparsers(dest="sub", required=True)
+    reg = census.add_parser("register", help="hash and log a census spec before counting")
+    reg.add_argument("spec")
+    reg.add_argument("--root", default="runs")
+    reg.set_defaults(fn=cmd_census_register)
+    crun = census.add_parser("run", help="count the cohort under a registered spec")
+    crun.add_argument("spec")
+    crun.add_argument("--root", default="runs")
+    crun.add_argument("--causes", help="YAML: unit -> {label, quote}")
+    crun.set_defaults(fn=cmd_census_run)
+
+    lev = sub.add_parser("levers").add_subparsers(dest="sub", required=True)
+    chk = lev.add_parser("check", help="check changed paths against the levers file")
+    chk.add_argument("paths", nargs="+")
+    chk.add_argument("--levers", required=True)
+    chk.set_defaults(fn=cmd_levers_check)
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    return int(args.fn(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

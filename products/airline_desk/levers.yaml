@@ -1,0 +1,65 @@
+# Levers file for the airline desk. Paths are relative to products/airline_desk/.
+# Every lever can be set by config key (preferred in studies) or by editing
+# the files it names. tau2-bench's own files (policy, tasks, database, user
+# simulator, evaluator, environment tools) are listed by their path inside the
+# installed tau2 package; the desk never edits them.
+version: 1
+product: airline-desk
+levers:
+  - id: instructions.triage
+    kind: instructions
+    description: System prompt of the triage agent, including its routing rules.
+    paths: ["prompts/triage*.md"]
+    config_keys: ["prompts.triage"]
+  - id: instructions.specialists
+    kind: instructions
+    description: System prompts of the five specialist agents.
+    paths: ["prompts/flight_info.md", "prompts/booking.md", "prompts/services.md", "prompts/refunds.md", "prompts/faq.md"]
+    config_keys: ["prompts.flight_info", "prompts.booking", "prompts.services", "prompts.refunds", "prompts.faq"]
+  - id: instructions.shared
+    kind: instructions
+    description: Shared desk instructions placed before every agent's own prompt.
+    paths: ["prompts/shared.md"]
+    config_keys: ["prompts.shared"]
+  - id: tools.descriptions
+    kind: tool_contract
+    description: Tool and argument descriptions shown to the agents, including handoff tools.
+    paths: ["tool_descriptions/*.yaml"]
+    config_keys: ["tools.descriptions"]
+  - id: routing.handoffs
+    kind: orchestration
+    description: Agent roster, each agent's tool subset, and who may hand off to whom.
+    paths: ["handoffs*.yaml"]
+    config_keys: ["handoffs"]
+  - id: routing.handoff_cap
+    kind: orchestration
+    description: Internal steps per turn before the active agent must answer without handoff tools.
+    config_keys: ["agent.max_handoffs_per_turn"]
+  - id: settings.agent
+    kind: model_settings
+    description: Temperature and output budget for every desk agent's model calls.
+    config_keys: ["agent.temperature", "agent.max_output_tokens"]
+protected:
+  # Domain policy, tasks and starting database (owned by tau2-bench)
+  - "tau2/domains/airline/policy.md"
+  - "tau2/domains/airline/tasks.json"
+  - "tau2/domains/airline/split_tasks.json"
+  - "tau2/domains/airline/db.json"
+  - "tau2/domains/airline/tools.py"
+  # User simulator: tau2's, and the free scripted stand-in with its scripts
+  - "tau2/user/*"
+  - "airline_desk/scripted_user.py"
+  - "airline_desk/data/*"
+  # The scripted desk responder (a mock agent for free runs)
+  - "airline_desk/scripted.py"
+  # Graders: tau2's evaluator, the record conversion, the project's graders, this product's tests
+  - "tau2/evaluator/*"
+  - "airline_desk/product.py"
+  - "airline_desk/project.py"
+  - "tests/*"
+  - "graders/*"
+  - "datasets/*"
+  - "levers.yaml"
+# The simulated customer's model is fixed by the owner, as in tau2_baseline.
+model_pins:
+  user: openai/gpt-4.1-2025-04-14

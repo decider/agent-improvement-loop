@@ -1,0 +1,41 @@
+# Free: scripted oracle agent and scripted customer, no model call, no key.
+# Run directly: improveloop study run products/tau2_retail/studies/1-aa-scripted.yaml --project tau2_retail.project --root runs/retail
+# (study run fills parent_revision: CURRENT and each scenario's split and tags from the product).
+study_id: retail-aa-scripted
+kind: aa
+hypothesis: >-
+  Running the unchanged retail product twice on the same tasks gives the same results; this checks that
+  setup and grading are deterministic and sets the noise band.
+delta: {}
+base_config: {}
+primary:
+  check: product:reward
+disproved_if: >-
+  Any pair differs, or the A/A interval excludes zero.
+guardrails:
+  - {metric: cost_per_pair, max_regression: 0.0}
+  - {metric: "product:db_match", max_regression: 0.0}
+  - {metric: catalogue_unchanged, max_regression: 0.0}
+sample_floor: 10
+stop_rule: Every planned pair has run once; no early stop and no reruns.
+seeds: [0]
+parent_revision: CURRENT
+# Twelve dev tasks across seven task families (two per common family).
+scenarios: &dev
+  - {id: tau2-retail/0, version: 1}    # exchange
+  - {id: tau2-retail/1, version: 1}    # exchange
+  - {id: tau2-retail/2, version: 1}    # return
+  - {id: tau2-retail/11, version: 1}   # return
+  - {id: tau2-retail/3, version: 1}    # modify pending items
+  - {id: tau2-retail/15, version: 1}   # modify pending items
+  - {id: tau2-retail/66, version: 1}   # cancel pending
+  - {id: tau2-retail/69, version: 1}   # cancel pending
+  - {id: tau2-retail/24, version: 1}   # read-only
+  - {id: tau2-retail/25, version: 1}   # read-only
+  - {id: tau2-retail/10, version: 1}   # transfer to a human
+  - {id: tau2-retail/22, version: 1}   # change addresses
+parent_scenarios: *dev
+routes:
+  - {role: agent, transport: scripted, model: scripted/oracle}
+  - {role: user, transport: scripted, model: scripted/user}
+limits: {max_steps: 60}

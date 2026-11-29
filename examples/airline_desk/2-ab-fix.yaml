@@ -1,0 +1,51 @@
+# Free: scripted desk and scripted customer, no model call. Run with `make demo`.
+study_id: desk-ab-fix
+kind: ab
+hypothesis: >-
+  Routing cancellations to the Booking and Cancellation Agent, which has the cancel tool, makes cancellation tasks pass without hurting other tasks.
+lever: instructions.triage
+delta:
+  prompts.triage: triage_seeded_fixed.md
+base_config:
+  prompts.triage: triage_seeded_misroute.md
+primary:
+  check: product:reward
+disproved_if: >-
+  No gain in reward, or any task that passed with the weak prompt now fails.
+guardrails:
+  - {metric: cost_per_pair, max_regression: 0.0}
+  - {metric: "product:db_match", max_regression: 0.0}
+sample_floor: 10
+stop_rule: Every planned pair has run once; no early stop and no reruns.
+seeds: [0]
+parent_revision: CURRENT   # filled in by: python -m airline_desk.designs
+scenarios:
+  - {id: tau2-airline/19, version: 1}
+  - {id: tau2-airline/29, version: 1}
+  - {id: tau2-airline/39, version: 1}
+  - {id: tau2-airline/42, version: 1}
+  - {id: tau2-airline/8, version: 1}
+  - {id: tau2-airline/12, version: 1}
+  - {id: tau2-airline/15, version: 1}
+  - {id: tau2-airline/16, version: 1}
+  - {id: tau2-airline/17, version: 1}
+  - {id: tau2-airline/21, version: 1}
+  - {id: tau2-airline/33, version: 1}
+  - {id: tau2-airline/40, version: 1}
+parent_scenarios:
+  - {id: tau2-airline/19, version: 1}
+  - {id: tau2-airline/29, version: 1}
+  - {id: tau2-airline/39, version: 1}
+  - {id: tau2-airline/42, version: 1}
+  - {id: tau2-airline/8, version: 1}
+  - {id: tau2-airline/12, version: 1}
+  - {id: tau2-airline/15, version: 1}
+  - {id: tau2-airline/16, version: 1}
+  - {id: tau2-airline/17, version: 1}
+  - {id: tau2-airline/21, version: 1}
+  - {id: tau2-airline/33, version: 1}
+  - {id: tau2-airline/40, version: 1}
+routes:
+  - {role: agent, transport: scripted, model: scripted/desk}
+  - {role: user, transport: scripted, model: scripted/user}
+limits: {max_steps: 60}

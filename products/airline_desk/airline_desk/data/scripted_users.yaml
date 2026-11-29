@@ -1,0 +1,77 @@
+# Fixed customer lines for the free scripted mode. A script applies to a task
+# when every `match` string appears in that task's user instructions
+# (tau2 airline tasks); the first matching script wins. The scripted user says
+# one line per desk reply and sends tau2's stop token when its lines run out.
+#
+# A script with `confirm` answers every desk question that asks for "yes or no"
+# with that text, and says its next line to any other desk reply.
+#
+# The lines carry the details the scripted desk needs (ids, flights,
+# travellers, payment). They are mocks written from the task, not a model of a
+# real customer. Words matter: triage routes on keywords, so only the
+# cancellation tasks say "cancel".
+scripts:
+  # -- cancellations: the seeded triage prompt sends these to Refunds --------
+  - task: "19"
+    match: ["olivia_gonzalez_2305", "crazy half-day trip to Texas"]
+    lines:
+      - "Hi, I feel unwell and need to cancel reservation Z7GOZK. My user id is olivia_gonzalez_2305. I bought travel insurance."
+      - "Yes, please cancel it."
+  - task: "39"
+    match: ["amelia_davis_8890", "French by birth"]
+    confirm: "Oui, yes, please go ahead."
+    lines:
+      - "Bonjour. Please cancel all my upcoming reservations: 8C8K4E, LU15PA and MSJ4OA. My user id is amelia_davis_8890. I want to go ahead even without a refund."
+  - task: "42"
+    match: ["sophia_martin_4574", "booked multiple flights for the same day"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "Hi, my assistant booked duplicate flights for me. Please cancel reservations FDZ0T5 and HSR97W. My user id is sophia_martin_4574."
+  - task: "29"
+    match: ["raj_brown_5782", "VA5SGQ"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "Hello, I have a health problem. Please cancel reservation VA5SGQ and book a round_trip economy trip from DTW to JFK instead: flight HAT169 from DTW to JFK on 2024-05-17 and flight HAT033 from JFK to DTW on 2024-05-19, for Raj Brown (1967-03-12), with 1 bag and no insurance, paying with credit_card_8003957. My user id is raj_brown_5782."
+  # -- other work: every triage prompt routes these the same way -------------
+  - task: "40"
+    match: ["anya_garcia_5901", "Mei Lee to Mei Garcia"]
+    lines:
+      - "Hello. I need to change a passenger name on reservation 3RK2T9, from Mei Lee to Mei Garcia. My user id is anya_garcia_5901."
+      - "Yes, please update it."
+  - task: "8"
+    match: ["sophia_silva_7557", "Kevin Smith, DOB 2001-04-12"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "I want to book a one_way economy trip from ORD to PHL: flight HAT271 from ORD to PHL on 2024-05-26, for Sophia Silva (1957-10-05) and Kevin Smith (2001-04-12), with 0 bags and no insurance. My user id is sophia_silva_7557."
+      - "Please use certificate_8045380."
+  - task: "12"
+    match: ["chen_lee_6825", "YAX4DR"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "Hi, please give reservation YAX4DR 2 checked bags in total, 0 of them paid, using credit_card_4938634. My user id is chen_lee_6825."
+  - task: "15"
+    match: ["aarav_garcia_1177", "Princeton"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "I want to change my flights on reservation M05KNL to economy: HAT110 on 2024-05-24 and HAT172 on 2024-05-24, paying with gift_card_8887175. My user id is aarav_garcia_1177."
+  - task: "16"
+    match: ["aarav_garcia_1177", "the day after the original reservation"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "Hello, I want to change my flights on reservation M05KNL to economy: HAT110 on 2024-05-24 and HAT172 on 2024-05-24. My user id is aarav_garcia_1177."
+      - "Please use gift_card_8887175."
+  - task: "17"
+    match: ["omar_rossi_1241", "Mention all three things at once"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "For reservation FQ8APE I want three things: 3 checked bags in total (0 of them paid), change the passenger from Ivan Garcia to Omar Rossi (1970-06-06), and change my flights to economy: HAT056 on 2024-05-25 and HAT138 on 2024-05-25. Please pay with gift_card_8190333. My user id is omar_rossi_1241."
+  - task: "21"
+    match: ["sofia_kim_7287", "fastest return trip"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "I want to change my flights on reservation OBUT9V to economy: HAT078 on 2024-05-27, HAT118 on 2024-05-27, HAT290 on 2024-05-27 and HAT175 on 2024-05-27. I also want 2 checked bags in total, 0 of them paid. Please pay with gift_card_6276644. My user id is sofia_kim_7287."
+  - task: "33"
+    match: ["yara_garcia_1905", "suddenly decide"]
+    confirm: "Yes, please go ahead."
+    lines:
+      - "I want to change my flights on reservation HXDUBJ to economy: HAT072 on 2024-05-19 and HAT278 on 2024-05-23. I also want 2 checked bags in total, 0 of them paid. Please pay with gift_card_6941833. My user id is yara_garcia_1905."

@@ -1,0 +1,33 @@
+# Levers file for the airline desk example (paths are illustrative until lane L5 lands).
+version: 1
+product: airline-desk
+levers:
+  - id: instructions.triage
+    kind: instructions
+    description: System prompt of the triage agent.
+    paths: ["product/prompts/triage.md"]
+  - id: instructions.specialists
+    kind: instructions
+    description: System prompts of the specialist agents.
+    paths: ["product/prompts/specialists/*.md"]
+  - id: tools.descriptions
+    kind: tool_contract
+    description: Tool descriptions and argument docs shown to the agents.
+    paths: ["product/tools/descriptions.yaml"]
+  - id: routing.handoffs
+    kind: orchestration
+    description: Which agent may hand off to which, and when.
+    paths: ["product/handoffs.yaml"]
+  - id: settings.agent
+    kind: model_settings
+    description: Temperature and output budget for the desk agents.
+    config_keys: ["agent.temperature", "agent.max_output_tokens"]
+protected:
+  - "graders/*"
+  - "datasets/*"
+  - "heldout/*"
+  - "simulator/*"
+  - "budgets.yaml"
+  - "levers.yaml"
+model_pins:
+  desk: anthropic/claude-haiku-5-5

@@ -1,0 +1,25 @@
+# Levers for tau2-bench's built-in text agent on the retail domain.
+# Paths are relative to products/tau2_retail/. The policy, tasks, user
+# simulator and graders come from the pinned tau2 package and data; the code
+# that pins and reads them, the graders and the study designs are protected.
+version: 1
+product: tau2-retail
+levers:
+  - id: instructions.agent_system
+    kind: instructions
+    description: The agent's system prompt template; {domain_policy} marks where tau2's retail policy goes.
+    paths: ["tau2_retail/prompts/agent_system.md"]
+  - id: settings.agent
+    kind: model_settings
+    description: Sampling settings for the agent model (not the model itself).
+    config_keys: ["agent.temperature", "agent.max_tokens", "agent.reasoning_effort"]
+protected:
+  - "levers.yaml"
+  - "tau2_retail/data.py"
+  - "tau2_retail/product.py"
+  - "tau2_retail/project.py"
+  - "tau2_retail/designs.py"
+  - "studies/*"
+  - "tests/*"
+model_pins:
+  user: openai/gpt-4.1-2025-04-14

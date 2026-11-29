@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "ScenarioRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "split": {
+          "default": "dev",
+          "enum": [
+            "dev",
+            "heldout"
+          ],
+          "title": "Split",
+          "type": "string"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "title": "ScenarioRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Which study, arm and pair a run belongs to.",
+  "properties": {
+    "arm": {
+      "title": "Arm",
+      "type": "string"
+    },
+    "kind": {
+      "default": "ab",
+      "enum": [
+        "ab",
+        "aa",
+        "baseline",
+        "integration",
+        "heldout"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "replicate": {
+      "default": 0,
+      "title": "Replicate",
+      "type": "integer"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "scenario": {
+      "$ref": "#/$defs/ScenarioRef"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Seed"
+    },
+    "study_id": {
+      "title": "Study Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "study_id",
+    "arm",
+    "scenario"
+  ],
+  "title": "IndexEntry",
+  "type": "object"
+}

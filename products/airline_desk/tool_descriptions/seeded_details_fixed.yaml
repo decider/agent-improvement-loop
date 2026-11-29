@@ -1,0 +1,8 @@
+# Real fix for the seeded failure: describe what the tool actually returns.
+get_reservation_details:
+  description: >-
+    Get the full details of a reservation: user, origin and destination, flights with
+    dates and status, cabin, passengers, payment history, baggage and insurance. Call it
+    before answering questions about a reservation or changing it.
+  parameters:
+    reservation_id: The six-character reservation ID, such as 'ZFA04Y'.

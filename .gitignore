@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+runs/
+outputs/
+.env
+
+# Packaged product data (the host repository may ignore data/ folders)
+!products/airline_desk/airline_desk/data/
