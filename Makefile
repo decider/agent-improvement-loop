@@ -1,6 +1,6 @@
 .PHONY: setup setup-tau2 test test-products schemas demo
 setup:
-	uv venv --python 3.12 .venv && uv pip install --python .venv -e '.[dev]'
+	uv venv --allow-existing --python 3.12 .venv && uv pip install --python .venv -e '.[dev]'
 setup-tau2: setup
 	uv pip install --python .venv -e '.[tau2]'
 	uv pip install --python .venv --no-deps -e products/tau2_baseline
