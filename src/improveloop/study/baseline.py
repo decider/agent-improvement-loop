@@ -25,6 +25,7 @@ from ..store import Store
 
 FINDING = "verdict"
 RECHECK = "verdict_recheck"
+INTERIM = "verdict_interim"  # a verdict computed while pairs were pending: never official
 REGISTERED = "design_registered"
 EVALUATOR = "evaluator_registered"  # written by improveloop.grading.run.register_evaluator
 AA_BLOCK = "aa_interval_excludes_zero"
@@ -34,7 +35,7 @@ def first_verdicts(store: Store) -> dict[str, tuple[int, dict[str, Any]]]:
     """Each study's first logged verdict finding, with its position in the findings log."""
     out: dict[str, tuple[int, dict[str, Any]]] = {}
     for pos, f in enumerate(store.findings()):
-        if f.get("kind") == FINDING:
+        if f.get("kind") == FINDING and not f["verdict"].get("interim", False):
             out.setdefault(f["verdict"]["study_id"], (pos, f))
     return out
 

@@ -4,9 +4,11 @@ Tests run in a fixed order and the first that applies decides:
 inconclusive, preliminary, no_effect, reject, promote. Every verdict, whatever
 its decision, is appended to the findings log.
 
-The first verdict logged for a study is its verdict. Recomputing it later logs a
-recheck and returns the first verdict; a different result is a mismatch, never a
-replacement. Below the known pairs the power check needs (``power.pairs_needed``,
+The first verdict logged for a study is its verdict, and it is logged only once no
+pair is pending: every planned run has a record or a terminal queue state. Before
+that a verdict is interim (``interim=True``, logged as ``verdict_interim``), never
+official and never citable. Recomputing the official verdict later logs a recheck
+and returns it; a different result is a mismatch, never a replacement. Below the known pairs the power check needs (``power.required_pairs``,
 from the backing A/A), the decision is preliminary whatever the declared floor.
 A ``pilot`` is capped at preliminary.
 """
@@ -14,7 +16,10 @@ A ``pilot`` is capped at preliminary.
 from __future__ import annotations
 
 import random
+import sqlite3
 import statistics
+from collections.abc import Collection
+from pathlib import Path
 from collections.abc import Sequence
 from typing import Any, Literal
 
@@ -23,10 +28,10 @@ from pydantic import BaseModel, ConfigDict
 from ..records import OutcomeState, RunRecord, canonical_sha256
 from ..store import Store
 from . import heldout
-from .baseline import AA_BLOCK, FINDING, RECHECK, find_baseline, first_verdicts, grader_version_of, registered_at
+from .baseline import AA_BLOCK, FINDING, INTERIM, RECHECK, find_baseline, first_verdicts, grader_version_of, registered_at
 from .design import ARMS, COST_PER_PAIR, StudyDesign, load_design
 from .evidence import load_runs, now, numeric, one_revision, passed, pick_checks, run_cost, scenario_key
-from .power import pairs_needed, variance_of
+from .power import required_pairs, variance_of
 
 Decision = Literal["inconclusive", "preliminary", "no_effect", "reject", "promote"]
 DECISIONS: tuple[Decision, ...] = ("inconclusive", "preliminary", "no_effect", "reject", "promote")
@@ -80,6 +85,7 @@ class Verdict(_Strict):
     power_baseline: str | None = None  # the A/A study whose variance and band were used
     discordant: int | None = None  # pairs in the denominator whose arms differ
     diff_sd: float | None = None  # sample standard deviation of the per-pair differences
+    interim: bool = False  # computed while pairs were pending: never logged as the study's verdict
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -160,10 +166,34 @@ def _config_diff(control: dict[str, Any], treatment: dict[str, Any]) -> dict[str
     return {k: treatment.get(k, missing) for k in keys if control.get(k, missing) != treatment.get(k, missing)}
 
 
-class _Evidence:
-    """What a study's stored data says before any decision: pairs, guardrails, problems."""
+TERMINAL_JOB_STATES = ("finished", "cancelled", "unknown")
 
-    def __init__(self, store: Store, study_id: str, evaluator_version: str | None) -> None:
+
+def terminal_runs(store: Store) -> set[str]:
+    """Run ids whose queue job (``<root>/queue.sqlite3``, keyed by run id) reached a terminal state.
+    Read-only; an absent queue gives an empty set."""
+    path = Path(store.root) / "queue.sqlite3"
+    if not path.is_file():
+        return set()
+    cx = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        marks = ",".join("?" * len(TERMINAL_JOB_STATES))
+        rows = cx.execute(f"SELECT key FROM jobs WHERE state IN ({marks})", TERMINAL_JOB_STATES).fetchall()
+    except sqlite3.Error:
+        return set()
+    finally:
+        cx.close()
+    return {r[0] for r in rows}
+
+
+class _Evidence:
+    """What a study's stored data says before any decision: pairs, guardrails, problems.
+
+    A pair with a missing record is pending, unless every missing run's job is terminal
+    (``terminal``): then its outcome is unknown, and it no longer holds the verdict back."""
+
+    def __init__(self, store: Store, study_id: str, evaluator_version: str | None,
+                 terminal: Collection[str] = ()) -> None:
         design, problems = load_design(store, study_id)
         entries = store.index(study_id)
         records = load_runs(store, [e.run_id for e in entries], purpose=f"verdict {study_id}")
@@ -201,6 +231,9 @@ class _Evidence:
             cc, tc = checks.get(c_id or "", {}), checks.get(t_id or "", {})
             cp, tp = passed(cc.get(design.primary.check)), passed(tc.get(design.primary.check))
             state = _pair_state(c, t, cp, tp)
+            if state == "pending" and c_id and t_id and all(
+                    r is not None or rid in terminal for rid, r in ((c_id, c), (t_id, t))):
+                state = "unknown"  # a run ended without a record (a crash, a cancel): its outcome is unknown
             if c is not None and t is not None and c.start_state.sha256 != t.start_state.sha256:
                 state = "invalid"  # unmatched starts: out of every denominator, and the verdict is inconclusive
                 problems.append(START_MISMATCH)
@@ -246,13 +279,15 @@ def paired_outcomes(store: Store, study_id: str, *, evaluator_version: str | Non
 
 
 def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | None = None,
-                    at: str | None = None) -> Verdict:
+                    at: str | None = None, terminal: Collection[str] | None = None) -> Verdict:
     """Judge a study from its stored design, index, records and checks, without logging the verdict.
+    ``terminal`` lists run ids whose jobs ended (default: read from the store's queue); with pairs
+    still pending the result is interim.
 
     Raises ``StaleEvidence`` rather than pool runs from other product revisions
     or checks from other evaluator versions.
     """
-    ev = _Evidence(store, study_id, evaluator_version)
+    ev = _Evidence(store, study_id, evaluator_version, terminal_runs(store) if terminal is None else terminal)
     design, problems, revision, version = ev.design, ev.problems, ev.revision, ev.version
     diffs = [t - c for c, t in ev.outcomes]
     grader_version = grader_version_of(store, version)
@@ -274,8 +309,8 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
             baseline_id = aa["study_id"]
             band = found.band if aa["decision"] == "no_effect" else None
             var = variance_of(aa)
-            required = pairs_needed(var.sd, design.min_effect, band=found.band, alpha=round(1 - design.confidence, 12),
-                                    power=design.power)
+            required = required_pairs(var, design.min_effect, band=found.band,
+                                      alpha=round(1 - design.confidence, 12), power=design.power)
             if design.kind in DECIDING_KINDS and required is None:
                 power_problem = ("no min_effect declared; power cannot be checked" if design.min_effect <= 0 else
                                  f"min_effect {design.min_effect:g} does not exceed the A/A noise band "
@@ -301,6 +336,7 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         grader_version=grader_version, min_effect=design.min_effect, power=design.power,
         pairs_required=required, power_baseline=baseline_id, discordant=sum(1 for d in diffs if d),
         diff_sd=statistics.stdev(diffs) if len(diffs) > 1 else (0.0 if diffs else None),
+        interim=ev.counts["pending"] > 0,
     )
 
 
@@ -326,16 +362,23 @@ class Recheck(BaseModel):
     at: str
 
 
-def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None, at: str | None = None) -> Verdict:
-    """The study's verdict. The first call logs it; later calls recompute, log a recheck
-    (``verdict_recheck``, with any mismatch) and return the first verdict unchanged.
+def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None, at: str | None = None,
+            terminal: Collection[str] | None = None) -> Verdict:
+    """The study's verdict. The first call with no pending pair logs it as official; later calls
+    recompute, log a recheck (``verdict_recheck``, with any mismatch) and return the official
+    verdict unchanged. While pairs are pending the result is interim: logged as
+    ``verdict_interim`` only, never official and never citable for promotion.
 
     Raises ``StaleEvidence`` rather than pool runs from other product revisions
     or checks from other evaluator versions.
     """
-    fresh = compute_verdict(store, study_id, evaluator_version=evaluator_version, at=at)
+    fresh = compute_verdict(store, study_id, evaluator_version=evaluator_version, at=at, terminal=terminal)
     first = first_verdicts(store).get(study_id)
     if first is None:
+        if fresh.interim:
+            store.add_finding({"kind": INTERIM, "verdict_sha256": fresh.sha256(),
+                               "verdict": fresh.model_dump(mode="json")})
+            return fresh
         store.add_finding({"kind": FINDING, "verdict_sha256": fresh.sha256(), "verdict": fresh.model_dump(mode="json")})
         return fresh
     _, finding = first

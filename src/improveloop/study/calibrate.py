@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict
 from ..store import Store
 from .baseline import first_verdicts
 from .design import POWER, load_design
-from .power import pairs_needed, variance
+from .power import required_pairs, sizing_sd, variance
 from .verdict import decide, paired_outcomes
 
 DEFAULT_EFFECTS = (0.0, 0.05, 0.10, 0.15, 0.20)
@@ -72,7 +72,8 @@ class Calibration(_Model):
 
     def text(self) -> str:
         lines = [f"Calibration on {self.source}: {self.aa_pairs} A/A pairs, {self.discordant} discordant, treatment "
-                 f"pass rate {self.treatment_pass_rate:.2f}, per-pair sd {self.sd:.3f}, noise band {self.band:.3f}.",
+                 f"pass rate {self.treatment_pass_rate:.2f}, sizing sd at min_effect {self.sd:.3f}, noise band "
+                 f"{self.band:.3f}.",
                  f"Rule: confidence {self.confidence:g}, min_effect {self.min_effect:g}; seed {self.seed}, "
                  f"{self.cells[0].replays if self.cells else 0} replays per cell, {self.bootstrap_samples} bootstrap "
                  "samples each.",
@@ -115,10 +116,9 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
     var = variance(pairs=n_aa, discordant=discordant, mean=mean_aa, band=band, source=source)
     t_fail = sum((not c) + (not t) for c, t in pairs) / (2 * n_aa)  # either arm, as arms are swapped
     alpha = round(1 - confidence, 12)
-    need = {f"{d:g}": pairs_needed(var.sd, d, band=band, alpha=alpha, power=power) if d > 0 else None
-            for d in effects}
+    need = {f"{d:g}": required_pairs(var, d, alpha=alpha, power=power) if d > 0 else None for d in effects}
     if pair_counts is None:
-        base = pairs_needed(var.sd, min_effect, band=band, alpha=alpha, power=power) or n_aa
+        base = required_pairs(var, min_effect, alpha=alpha, power=power) or n_aa
         pair_counts = sorted({n_aa, max(2, base // 2), base, base * 2})
     cells = []
     for effect in effects:
@@ -146,7 +146,8 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
             cells.append(Cell(effect=effect, pairs=n, replays=replays, promote_rate=tally["promote"] / replays,
                               **tally))
     return Calibration(source=source, aa_pairs=n_aa, discordant=discordant, treatment_pass_rate=1 - t_fail,
-                       band=band, min_effect=min_effect, confidence=confidence, power=power, sd=var.sd,
+                       band=band, min_effect=min_effect, confidence=confidence, power=power,
+                       sd=sizing_sd(var, min_effect),
                        required_pairs=need, seed=seed, bootstrap_samples=bootstrap_samples, cells=tuple(cells))
 
 

@@ -15,13 +15,13 @@ from improveloop.study import StudyDesign
 from toy_project import SCENARIOS, project
 
 
-def design(study_id, kind="ab", delta=None, lever="instructions.triage", floor=8, min_effect=0.3):
+def design(study_id, kind="ab", delta=None, lever="instructions.triage", floor=8, min_effect=0.3, seeds=(0, 1, 2)):
     return StudyDesign(
         study_id=study_id, kind=kind, hypothesis="The fixed triage prompt routes refunds correctly.",
         lever=None if kind == "aa" else lever, delta={} if kind == "aa" else (delta or {"prompt.variant": "fixed"}),
         base_config={"prompt.variant": "weak"}, primary={"check": "product:resolved"},
         disproved_if="No gain on refund cases.", min_effect=min_effect, guardrails=({"metric": "cost_per_pair", "max_regression": 0.0},),
-        sample_floor=floor, stop_rule="All planned pairs run.", scenarios=tuple(SCENARIOS),
+        sample_floor=floor, stop_rule="All planned pairs run.", scenarios=tuple(SCENARIOS), seeds=seeds,
         parent_revision="toy-rev-1", parent_scenarios=tuple(SCENARIOS),
         routes=({"role": "product.agent", "transport": "scripted", "model": "scripted-desk"},),
     )
@@ -40,7 +40,7 @@ def test_real_fix_promotes_and_placebo_does_not(tmp_path):
     assert aa.problems == [] and aa.verdict.decision == "no_effect"
     fix = run_study(p, design("fix-1"), root=tmp_path, at="2026-11-29T00:01:00Z")
     assert fix.verdict.decision == "promote", fix.text()
-    assert fix.verdict.counts["recovered"] == 4 and fix.verdict.counts["regressed"] == 0
+    assert fix.verdict.counts["recovered"] == 12 and fix.verdict.counts["regressed"] == 0
     placebo = run_study(p, design("placebo-1", delta={"prompt.variant": "placebo"}), root=tmp_path,
                         at="2026-11-29T00:02:00Z")
     assert placebo.verdict.decision == "no_effect"
@@ -70,7 +70,7 @@ def test_rerun_does_not_rerun_finished_runs(tmp_path):
     aa_first(tmp_path, p)
     first = run_study(p, design("fix-2"), root=tmp_path)
     again = run_study(p, design("fix-2"), root=tmp_path)
-    assert first.ran == 20 and again.ran == 0
+    assert first.ran == 60 and again.ran == 0
 
 
 def test_cli_study_run_and_summary(tmp_path, capsys):
@@ -110,21 +110,21 @@ def test_paid_route_without_a_usd_ceiling_is_refused(tmp_path, capsys):
     args = ["study", "run", str(path), "--project", "toy_project", "--root", str(tmp_path / "cli")]
     assert main(args) == 1 and "no USD ceiling" in capsys.readouterr().out
     aa_first(tmp_path / "cli")
-    assert main(args + ["--campaign", "capped", "--max-usd", "5"]) == 0  # 20 runs x 0.1 fit in 5
+    assert main(args + ["--campaign", "capped", "--max-usd", "7"]) == 0  # 60 runs x 0.1 fit in 7
 
 
 def test_study_whose_summed_worst_case_exceeds_the_ceiling_is_refused(tmp_path):
-    r = run_study(project(), paid("p1"), root=tmp_path, max_usd=1.5)  # 20 runs x 0.1 = 2.0 > 1.5
+    r = run_study(project(), paid("p1"), root=tmp_path, max_usd=5.5)  # 60 runs x 0.1 = 6.0 > 5.5
     assert any("exceeds what is left" in p for p in r.problems) and r.ran == 0
     queue = Queue(tmp_path / "queue.sqlite3")
-    queue.create_campaign("c", max_usd=2.5)
+    queue.create_campaign("c", max_usd=6.5)
     req, entry = paid("other", cost=1.0).planned()[0]
     queue.submit(key=req.run_id, campaign="c", request=req, index=entry, source_dir=project().source_dir)
-    assert queue.claim(current_worker()) is not None  # 1.0 now reserved, 1.5 left
+    assert queue.claim(current_worker()) is not None  # 1.0 now reserved, 5.5 left
     r = run_study(project(), paid("p2"), root=tmp_path, campaign="c")
     assert any("exceeds what is left" in p for p in r.problems) and r.ran == 0
     aa_first(tmp_path)
-    assert run_study(project(), paid("p3"), root=tmp_path, max_usd=2.0, campaign="fits").ran == 20
+    assert run_study(project(), paid("p3"), root=tmp_path, max_usd=6.0, campaign="fits").ran == 60
 
 
 def test_changed_protected_path_is_refused_before_any_run(tmp_path):
@@ -180,7 +180,7 @@ def test_each_run_is_indexed_once(tmp_path):
     p = project()
     run_study(p, design("aa-idx", kind="aa"), root=tmp_path)
     ids = [e.run_id for e in Store(tmp_path).index("aa-idx")]
-    assert len(ids) == len(set(ids)) == 20
+    assert len(ids) == len(set(ids)) == 60
 
 
 def test_cost_guardrail_defaults_to_lower_is_better():
@@ -228,7 +228,7 @@ def test_load_design_file_fills_current_revision_split_and_tags(tmp_path):
 def test_run_study_fills_a_current_revision(tmp_path):
     d = design("cur-1", kind="aa").model_copy(update={"parent_revision": "CURRENT"})
     r = run_study(project(), d, root=tmp_path)
-    assert r.problems == [] and r.ran == 20
+    assert r.problems == [] and r.ran == 60
     assert Store(tmp_path).get_design("cur-1")["design"]["parent_revision"] == "toy-rev-1"
 
 
@@ -241,7 +241,7 @@ def test_cli_study_run_accepts_a_current_template(tmp_path, capsys):
     assert main(["--json", "study", "run", str(tmp_path / "tpl-ab.yaml"), "--project", "toy_project",
                  "--root", str(root)]) == 0
     # Tags come from the product, so the four refund cases are recognised and recovered.
-    assert json.loads(capsys.readouterr().out)["verdict"]["counts"]["recovered"] == 4
+    assert json.loads(capsys.readouterr().out)["verdict"]["counts"]["recovered"] == 12
 
 
 def test_split_that_differs_from_the_product_is_refused_before_spend(tmp_path):
@@ -250,20 +250,45 @@ def test_split_that_differs_from_the_product_is_refused_before_spend(tmp_path):
     assert r.ran == 0 and not Store(tmp_path).findings()
 
 
-def test_cli_study_verdict_rechecks_and_reports_a_mismatch(tmp_path, capsys):
+def test_cli_study_verdict_labels_interim_results_and_reports_a_mismatch(tmp_path, capsys):
     from improveloop.study import plan
     root = tmp_path / "runs"
     aa_first(root)
     store = Store(root)
     plan(store, design("early"))
-    assert main(["study", "verdict", "early", "--root", str(root)]) == 0  # logged now, every pair pending
-    assert "inconclusive" in capsys.readouterr().out
+    assert main(["study", "verdict", "early", "--root", str(root)]) == 0  # every pair pending
+    out = capsys.readouterr().out
+    assert "INTERIM" in out and "nothing official logged" in out
+    r = run_study(project(), design("early"), root=root)  # the runs arrive; the official verdict is logged now
+    assert r.verdict.decision == "promote" and not r.verdict.interim
     assert main(["study", "verdict", "early", "--root", str(root)]) == 0
     assert "recomputed: matches" in capsys.readouterr().out
-    r = run_study(project(), design("early"), root=root)  # the runs arrive after the verdict was logged
-    assert r.verdict.decision == "inconclusive"  # the first verdict stands
+    path = store.study_dir("early") / "design.json"
+    stored = json.loads(path.read_text())
+    stored["design"]["sample_floor"] = 1
+    path.write_text(json.dumps(stored))  # an edit behind the store's back
     assert main(["study", "verdict", "early", "--root", str(root)]) == 1
     assert "MISMATCH" in capsys.readouterr().out
+
+
+class CrashingDesk(type(project().product)):
+    """The toy desk, crashing on one run: its job ends unknown, with no record."""
+
+    def run(self, request):
+        if request.run_id.endswith("--treatment--case-0.v1--s0--r0"):
+            raise RuntimeError("desk crashed")
+        return super().run(request)
+
+
+def test_a_crashed_run_is_unknown_and_the_verdict_is_official(tmp_path):
+    p = project()
+    aa_first(tmp_path)
+    crashing = Project(product=CrashingDesk(), graders=p.graders, source_dir=p.source_dir, roles=p.roles)
+    r = run_study(crashing, design("crash-1"), root=tmp_path)
+    assert r.problems == [] and not r.verdict.interim
+    assert r.verdict.counts["pending"] == 0 and r.verdict.counts["unknown"] == 1
+    from improveloop.study import official_verdicts
+    assert official_verdicts(Store(tmp_path))["crash-1"] == r.verdict
 
 
 def test_every_example_design_validates():

@@ -70,6 +70,9 @@ def cmd_study_verdict(args: argparse.Namespace) -> int:
     had = args.study in first_verdicts(store)
     v = verdict(store, args.study)
     text = f"{v.study_id}: {v.decision}" + (f" ({'; '.join(v.reasons)})" if v.reasons else "") + f"\npairs {v.counts}"
+    if v.interim:
+        text = (f"INTERIM ({v.counts['pending']} pairs still pending; nothing official logged, not citable)\n"
+                + text)
     check = rechecks(store, args.study)[-1] if had else None
     if check is not None:
         text += ("\nrecomputed: matches the first logged verdict" if check.matches else

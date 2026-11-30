@@ -64,8 +64,9 @@ band and the per-pair spread for later A/Bs; size the A/B with
   count of unknown costs. For the budget, treat unknown cost as reserved, never
   as zero.
 - **No peeking.** Stop only by the declared stopping rule. Never buy replacement
-  runs to undo a disappointing result. Do not run `improveloop study verdict`
-  before every run has finished: the first logged verdict is the study's verdict.
+  runs to undo a disappointing result. `improveloop study verdict` before every
+  run has a record or an ended job prints an `INTERIM` result: a peek, never the
+  study's verdict, and not citable.
 
 More: [queue operations](references/queue-operations.md).
 

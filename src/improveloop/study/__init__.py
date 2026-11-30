@@ -15,7 +15,7 @@ from .design import (ALPHA, COST_PER_PAIR, POWER, Guardrail, PrimaryMetric, Stud
 from .evidence import StaleEvidence
 from .heldout import evidence_class, exposures, is_exposed, log_exposure
 from .power import (PowerCheck, PowerReport, Variance, check_power, detectable_effect, explicit_variance, pairs_needed,
-                    power_report, run_costs, variance_of)
+                    power_report, required_pairs, run_costs, sizing_sd, smallest_detectable, variance_of)
 from .promotion import PromotionRecord, PromotionRefused, promote, promotions
 from .summary import SampleSummary, summarize_runs, summarize_study
 from .verdict import (DECISIONS, GuardrailResult, Recheck, Verdict, bootstrap_ci, compute_verdict, decide, logged_verdicts,
@@ -24,7 +24,8 @@ from .verdict import (DECISIONS, GuardrailResult, Recheck, Verdict, bootstrap_ci
 __all__ = [
     "ALPHA", "POWER", "Baseline", "Calibration", "PowerCheck", "PowerReport", "Recheck", "Variance", "calibrate",
     "calibrate_study", "check_power", "compute_verdict", "detectable_effect", "explicit_variance", "find_baseline",
-    "first_verdicts", "official_verdicts", "paired_outcomes", "pairs_needed", "power_report", "rechecks", "run_costs",
+    "first_verdicts", "official_verdicts", "paired_outcomes", "pairs_needed", "power_report", "rechecks", "required_pairs",
+    "run_costs", "sizing_sd", "smallest_detectable",
     "variance_of",
     "COST_PER_PAIR", "DECISIONS", "Census", "CensusRow", "CensusSpec", "CauseLabel", "CauseRefused", "Guardrail",
     "GuardrailResult", "PrimaryMetric", "guardrail_problems", "PromotionRecord", "PromotionRefused", "SampleSummary", "Stage",

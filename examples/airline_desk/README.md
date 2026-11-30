@@ -12,7 +12,9 @@ Templates say `parent_revision: CURRENT`. Fill in the desk's current revision wi
 
 ## Free designs (this folder)
 
-Scripted desk and scripted customer on 12 tasks, one seed: 24 runs per design, no model call, no key. `make demo` runs all three; see the root README.
+Scripted desk and scripted customer on 12 tasks, 2 seeds: 48 runs per design, no model call, no key. `make demo` runs all three; see the root README.
+
+**A demonstration of the mechanics, not evidence.** The scripted arms are deterministic, so the second seed repeats the first seed's outcomes exactly. The extra seed exists only so the A/Bs meet the power check: the A/A has no discordant pair, so sizing uses the spread a true effect implies, and `min_effect: 0.3` (just below the fix's +0.33, 4 of 12 tasks) needs 21 known pairs of the 24 planned. Real models need real repeats; see the paid designs below.
 
 ## Paid designs (`paid/`): the real acceptance test
 

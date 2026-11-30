@@ -150,7 +150,7 @@ A third, weaker seed is kept for reference: `tools.descriptions: seeded_details_
 .venv/bin/python -m pytest products/airline_desk/tests     # or: make test-products
 ```
 
-Unit tests use stub tools and need no tau2 data. End-to-end tests run the real airline environment and grader in scripted mode, with LiteLLM patched to fail if called; they skip without the pinned data. `tests/test_loop_demo.py` runs the three demo designs (about five minutes).
+Unit tests use stub tools and need no tau2 data. End-to-end tests run the real airline environment and grader in scripted mode, with LiteLLM patched to fail if called; they skip without the pinned data. `tests/test_loop_demo.py` runs the three demo designs (about eight minutes).
 
 ## Dependencies
 

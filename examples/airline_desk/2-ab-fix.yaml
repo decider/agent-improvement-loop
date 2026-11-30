@@ -12,15 +12,15 @@ primary:
   check: product:reward
 disproved_if: >-
   No gain in reward, or any task that passed with the weak prompt now fails.
-# The smallest gain worth finding. The demo's A/A is quiet (0/12 pairs differ), so its per-pair sd is the
-# discordance floor, 0.236, and 0.25 needs 7 known pairs of the 12 planned (see docs/study-design.md, Power).
-min_effect: 0.25
+# The smallest gain worth finding, just below what the seeded fix delivers (4 of 12 tasks, +0.33). The A/A
+# has no discordant pair, so sizing uses the spread a true +0.3 implies: 21 known pairs of the 24 planned.
+min_effect: 0.3
 guardrails:
   - {metric: cost_per_pair, max_regression: 0.0}
   - {metric: "product:db_match", max_regression: 0.0}
 sample_floor: 10
 stop_rule: Every planned pair has run once; no early stop and no reruns.
-seeds: [0]
+seeds: [0, 1]   # the scripted arms are deterministic: seed 1 repeats seed 0's outcomes (mechanics, not evidence)
 parent_revision: CURRENT   # filled in by: python -m airline_desk.designs
 scenarios:
   - {id: tau2-airline/19, version: 1}

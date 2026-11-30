@@ -110,3 +110,16 @@ def test_promotion_cites_only_a_study_first_verdict(tmp_path):
     with pytest.raises(PromotionRefused, match="first verdict"):
         promote(store, candidate_revision="c", scope="s", verdicts=[later.sha256()], current_revision="rev1",
                 root_scenarios=ROOT, decider="lead")
+
+
+def test_an_interim_verdict_cannot_be_cited(tmp_path):
+    from improveloop.study import plan
+    store = Store(tmp_path)
+    d = design(study_id="int1", kind="integration")
+    aa_first(store, d)
+    plan(store, d)
+    interim = verdict(store, "int1")
+    assert interim.interim
+    with pytest.raises(PromotionRefused, match="first verdict"):
+        promote(store, candidate_revision="c", scope="s", verdicts=[interim.sha256()], current_revision="rev1",
+                root_scenarios=ROOT, decider="lead")

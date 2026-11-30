@@ -31,7 +31,9 @@ not by what looks interesting now.
 ## Integrity
 
 - Only an A/A whose verdict was logged before the A/B was registered backs it.
-- The first logged verdict is the verdict; a recheck that differs is a mismatch
+- The official verdict is logged only once no pair is pending; earlier results
+  are interim and cannot be cited.
+- The official verdict stands; a recheck that differs is a mismatch
   to report, never a replacement.
 - `improveloop calibrate AA` shows how often this rule promotes at zero effect
   and how often it detects a given effect at a given number of pairs.

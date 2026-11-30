@@ -83,21 +83,32 @@ The cohort is all 96 baseline runs, since both arms are the same config. Each fa
 
 ## Power
 
-Computed after the round from the logged A/As with `improveloop power` and `improveloop calibrate` (free, no model call). Alpha 0.05 two-sided, power 0.80. The per-pair sd is floored at the square root of an 80% upper bound on the A/A's discordance. Cost assumes the measured 0.026 USD per run and 2 runs per pair.
+Computed after the round from the logged A/As with `improveloop power` and `improveloop calibrate` (free, no model call). Alpha 0.05 two-sided, power 0.80.
 
-| A/A | Known pairs | Discordant | sd used (measured) | Band |
+- **How the pairs are sized.** `q` is an 80% upper bound on the A/A's share of discordant pairs. The spread used for sizing is the larger of the A/A's per-pair spread and the spread a true effect `d` implies, `sqrt(q + d - d^2)`.
+- **Cost.** Each A/A's measured mean cost per run (about 0.026 USD), 2 runs per pair.
+
+| A/A | Known pairs | Discordant | Upper bound `q` | Band |
 |---|---|---|---|---|
-| `r1-aa-default` | 48 | 14 (29%) | 0.591 (0.544) | 0.188 |
-| `r1-aa-targets` | 44 | 6 (14%) | 0.431 (0.374) | 0.114 |
+| `r1-aa-default` | 48 | 14 (29%) | 0.350 | 0.188 |
+| `r1-aa-targets` | 44 | 6 (14%) | 0.186 | 0.114 |
 
-| Effect | Variance alone, `r1-aa-default` | With its 0.188 band | With `r1-aa-targets` (band 0.114) |
+| Effect | `r1-aa-default`, without the band | With its 0.188 band | `r1-aa-targets` (band 0.114) |
 |---|---|---|---|
-| +0.10 | 275 pairs, 14.26 USD | impossible | impossible (146 pairs without the band) |
-| +0.15 | 122 pairs, 6.33 USD | impossible | 100 pairs, 5.18 USD |
-| +0.20 | 69 pairs, 3.58 USD | 1,585 pairs, 82.18 USD | 37 pairs, 1.91 USD |
+| +0.10 | 346 pairs, 17.94 USD | impossible | impossible (217 pairs without the band) |
+| +0.15 | 167 pairs, 8.66 USD | impossible | 168 pairs, 8.66 USD |
+| +0.20 | 100 pairs, 5.18 USD | 2,311 pairs, 119.82 USD | 68 pairs, 3.52 USD |
 
-- **45 pairs** detect +0.26 against `r1-aa-default` (+0.23 on variance alone) and +0.18 against `r1-aa-targets`. Under the power check, both A/Bs (`min_effect: 0.1`) would have been refused before spend: 0.1 is inside both bands.
-- **What would have worked.** A +0.15 test needs a band near 0.075: an A/A of about 240 pairs, then 122 A/B pairs. That is about 19 USD, inside the 30 USD budget if planned first.
-- **Reservations.** `improveloop power` suggests `max_cost_usd: 0.13` per run (3 × the 95th percentile, 0.044), not 0.25, which about doubles the runs a campaign can reserve at once.
-- **Calibration** (`r1-aa-default`, 1,000 replays, seed 0). The false-promote rate at zero effect is 0.8% with the band and 2.9% without it. Without the band, detection at the pairs needed is 0.80 for +0.10 (275 pairs), 0.80 for +0.15 (122) and 0.77 for +0.20 (69). With the band, +0.15 is promoted at most 35% of the time at any size.
-- **Limitation.** On the quieter `r1-aa-targets`, detection at the pairs needed is 0.75 for +0.15 (100 pairs) and 0.64 for +0.20 (37). A real effect widens the per-pair spread beyond the A/A's, so the formula understates the pairs needed when the A/A has few discordant pairs.
+- **45 pairs** detect +0.31 against `r1-aa-default` and +0.26 against `r1-aa-targets`. Under the power check, both A/Bs (`min_effect: 0.1`) would have been refused before spend: 0.1 is inside both bands.
+- **What would have worked.** A +0.15 test needs a band near 0.075: an A/A of about 240 pairs, then 167 A/B pairs. That is about 21 USD, inside the 30 USD budget if planned first.
+- **Reservations.** `improveloop power` suggests `max_cost_usd: 0.13` per run (3 × the 95th percentile, 0.044), not 0.25. That about doubles the runs a campaign can reserve at once.
+
+**Calibration** (1,000 replays per cell, seed 0; detection at the pairs the check asks for):
+
+| A/A, band | +0.15 | +0.20 | False promotes at zero effect |
+|---|---|---|---|
+| `r1-aa-default`, band 0 | 0.91 (167 pairs) | 0.91 (100 pairs) | 1.9–3.3% |
+| `r1-aa-default`, band 0.188 | impossible | 0.85 (2,311 pairs, 400 replays) | 0.8% or less |
+| `r1-aa-targets`, band 0.114 | 0.81 (168 pairs) | 0.89 (68 pairs) | 1.2% or less |
+
+Sizing from the A/A spread alone had asked for 37 pairs for +0.20 on `r1-aa-targets`. That detected the effect only 64% of the time, because a real effect widens the spread of a quiet A/A.

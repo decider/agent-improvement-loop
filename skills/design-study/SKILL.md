@@ -61,9 +61,10 @@ Template: [design template](references/design-template.md).
 ## Power
 
 `improveloop study run` refuses an `ab` or `integration` design that cannot
-detect its `min_effect` at alpha 0.05 two-sided and power 0.80, using the
-matching A/A's per-pair spread and noise band. No flag turns it off. Size it
-first:
+detect its `min_effect` at alpha 0.05 two-sided and power 0.80. It sizes with
+the larger of the matching A/A's per-pair spread and the spread a true effect
+implies (`s^2 = q + d - d^2`, `q` an upper bound on A/A discordance), and
+counts the A/A noise band. No flag turns it off. Size it first:
 
 1. `improveloop power --study AA --min-effect 0.1 0.15 0.2 --root runs/` prints
    the known pairs and cost for each effect, and the smallest effect a given

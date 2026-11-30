@@ -1,6 +1,6 @@
 """The free demo, end to end: the three scripted designs through ``improveloop study run``.
 
-Runs 72 scripted tau2 airline runs (about five minutes, no model call, no key)
+Runs 144 scripted tau2 airline runs (about eight minutes, no model call, no key)
 and checks the decisions ``make demo`` promises: A/A no_effect, the real fix
 promote, the placebo no_effect (or reject). Skips without the pinned tau2 data.
 """
@@ -55,16 +55,16 @@ def test_demo_decisions(demo):
     assert v["desk-aa-weak"].decision == "no_effect"
     assert v["desk-ab-fix"].decision == "promote", v["desk-ab-fix"].reasons
     assert v["desk-ab-placebo"].decision in ("no_effect", "reject")
-    assert all(x.n == 12 and x.sample_floor <= x.n for x in v.values())
-    # The power check passed before any spend and holds at verdict time: 7 known pairs needed of 12.
-    assert v["desk-ab-fix"].pairs_required == v["desk-ab-placebo"].pairs_required == 7
+    assert all(x.n == 24 and x.sample_floor <= x.n and not x.interim for x in v.values())
+    # The power check passed before any spend and holds at verdict time: 21 known pairs needed of 24.
+    assert v["desk-ab-fix"].pairs_required == v["desk-ab-placebo"].pairs_required == 21
     assert v["desk-ab-fix"].power_baseline == "desk-aa-weak"
 
 
 def test_the_fix_recovers_exactly_the_cancellations(demo):
     store = Store(demo)
     fix = verdicts(demo)["desk-ab-fix"]
-    assert fix.counts["recovered"] == 4 and fix.counts["regressed"] == 0 and fix.counts["unchanged"] == 8
+    assert fix.counts["recovered"] == 8 and fix.counts["regressed"] == 0 and fix.counts["unchanged"] == 16
     passed = {}
     for e in store.index("desk-ab-fix"):
         checks = {c.check: c.result for c in store.checks(e.run_id)}
@@ -85,7 +85,7 @@ def test_runs_were_free_and_complete(demo):
 
 def test_demo_report_and_review_packet(demo, tmp_path):
     text, ok = loop_demo.report(demo)
-    assert ok and "promote" in text and "12/12 passed" in text
+    assert ok and "promote" in text and "24/24 passed" in text
     assert improveloop(["review", "--study", "desk-ab-fix", "--root", str(demo), "--out", str(tmp_path / "rev")]) == 0
     assert (tmp_path / "rev" / "review.md").read_text().strip()
 

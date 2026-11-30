@@ -32,10 +32,12 @@ denominators, censored counts per arm, guardrails, cost (known total plus
 count of unknowns) and power (`pairs_required`, its A/A). Detail:
 [decision rules](references/decision-rules.md).
 
-**The first verdict stands.** The first verdict logged for a study is its
-verdict. `improveloop study verdict STUDY --root runs/` rechecks it: a
-different result prints `MISMATCH` and exits 1. Report a mismatch; never
-replace the verdict or cite a later one. Only first verdicts can be promoted.
+**The official verdict stands.** It is logged once no pair is pending (every
+run has a record or an ended job). Earlier, `improveloop study verdict` prints
+an `INTERIM` result that is not logged as the verdict and cannot be cited.
+Afterwards it rechecks the official verdict: a different result prints
+`MISMATCH` and exits 1. Report a mismatch; never replace the verdict or cite a
+later one. Only official verdicts can be promoted.
 
 ## 2. Check staleness
 

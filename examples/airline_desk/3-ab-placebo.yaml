@@ -13,13 +13,13 @@ primary:
 disproved_if: >-
   Reward is unchanged (the expected result for a placebo).
 # The smallest gain worth finding; the same as the real fix.
-min_effect: 0.25
+min_effect: 0.3
 guardrails:
   - {metric: cost_per_pair, max_regression: 0.0}
   - {metric: "product:db_match", max_regression: 0.0}
 sample_floor: 10
 stop_rule: Every planned pair has run once; no early stop and no reruns.
-seeds: [0]
+seeds: [0, 1]   # the scripted arms are deterministic: seed 1 repeats seed 0's outcomes (mechanics, not evidence)
 parent_revision: CURRENT   # filled in by: python -m airline_desk.designs
 scenarios:
   - {id: tau2-airline/19, version: 1}

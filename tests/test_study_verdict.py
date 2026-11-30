@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from improveloop import StopReason, snapshot
@@ -124,16 +126,17 @@ def test_extra_config_difference_is_not_exposure(tmp_path):
 SEEDS = tuple(range(10))
 
 
-def _small_win(req, arm):  # treatment wins 4 of 20 pairs, loses none
-    win = req.seed in (0, 1) and arm == "treatment"
+def _small_win(req, arm):  # treatment wins 2 seeds in 10 (a fifth of pairs), loses none
+    win = req.seed % 10 in (0, 1) and arm == "treatment"
     return ("pass" if win else "fail"), 0.01, StopReason.completed
 
 
 def test_aa_noise_band_turns_small_differences_into_no_effect(tmp_path):
     quiet = Store(tmp_path / "quiet_aa")
-    quiet_aa = aa_first(quiet, design(seeds=SEEDS))  # an A/A with no differences: a band of 0
+    many = tuple(range(30))  # +0.2 needs 34 pairs once the spread under the effect counts
+    quiet_aa = aa_first(quiet, design(seeds=many))  # an A/A with no differences: a band of 0
     assert quiet_aa.decision == "no_effect" and (quiet_aa.ci_low, quiet_aa.ci_high) == (0.0, 0.0)
-    run_study(quiet, design(seeds=SEEDS, min_effect=0.2), _small_win)
+    run_study(quiet, design(seeds=many, min_effect=0.2), _small_win)
     assert verdict(quiet, "st1").decision == "promote"
 
     store = Store(tmp_path / "with_aa")
@@ -189,23 +192,58 @@ def test_aa_logged_after_the_ab_was_registered_does_not_count(tmp_path):
     assert verdict(store, "st1") == first and rechecks(store, "st1")[-1].matches
 
 
-def test_the_first_verdict_stands_and_a_different_recompute_is_a_mismatch(tmp_path):
-    store = Store(tmp_path)
-    aa_first(store, design())
-    requests = plan(store, design())
-    early = verdict(store, "st1")  # logged before any run: inconclusive, every pair pending
-    assert early.decision == "inconclusive" and early.counts["pending"] == 6
+def _record_all(store, requests, skip=()):
     for req in requests:
+        if req.run_id in skip:
+            continue
         arm = "treatment" if "--treatment--" in req.run_id else "control"
         rec = make_record(req.run_id, scenario=req.scenario, seed=req.seed, config=req.config)
         store.put_record(rec)
         grade(store, rec, "solved", "pass" if arm == "treatment" else "fail")
-    assert compute_verdict(store, "st1").decision == "promote"
-    assert verdict(store, "st1") == early  # never silently replaced
+
+
+def test_a_verdict_with_pending_pairs_is_interim_and_never_official(tmp_path):
+    store = Store(tmp_path)
+    aa_first(store, design())
+    requests = plan(store, design())
+    early = verdict(store, "st1")  # before any run: every pair pending
+    assert early.interim and early.counts["pending"] == 6 and early.decision == "inconclusive"
+    assert "st1" not in official_verdicts(store)
+    kinds = [(f["kind"], f.get("verdict", {}).get("study_id")) for f in store.findings()]
+    assert ("verdict", "st1") not in kinds and ("verdict_interim", "st1") in kinds
+    _record_all(store, requests)
+    final = verdict(store, "st1")
+    assert not final.interim and final.decision == "promote" and official_verdicts(store)["st1"] == final
+    assert rechecks(store, "st1") == []  # the interim result was never official, so nothing to recheck
+
+
+def test_runs_that_ended_without_a_record_are_unknown_not_pending(tmp_path):
+    store = Store(tmp_path)
+    aa_first(store, design())
+    requests = plan(store, design())
+    crashed = requests[1].run_id
+    _record_all(store, requests, skip={crashed})
+    assert verdict(store, "st1").interim  # its job may still run
+    v = verdict(store, "st1", terminal={crashed})  # its job ended (a crash) without a record
+    assert not v.interim and v.counts["pending"] == 0 and v.counts["unknown"] == 1
+    assert official_verdicts(store)["st1"] == v
+
+
+def test_the_official_verdict_stands_and_a_different_recompute_is_a_mismatch(tmp_path):
+    store = Store(tmp_path)
+    aa_first(store, design())
+    _record_all(store, plan(store, design()))
+    official = verdict(store, "st1")
+    assert official.decision == "promote"
+    path = store.study_dir("st1") / "design.json"
+    stored = json.loads(path.read_text())
+    stored["design"]["sample_floor"] = 1
+    path.write_text(json.dumps(stored))  # an edit behind the store's back
+    assert compute_verdict(store, "st1").decision == "inconclusive"
+    assert verdict(store, "st1") == official  # never silently replaced
     check = rechecks(store, "st1")[-1]
-    assert not check.matches and check.mismatch["decision"] == {"official": "inconclusive", "recomputed": "promote"}
-    assert [f["kind"] for f in store.findings()].count("verdict") == 2  # the A/A's and the A/B's first verdicts
-    assert official_verdicts(store)["st1"] == early
+    assert not check.matches and check.mismatch["decision"] == {"official": "promote", "recomputed": "inconclusive"}
+    assert [f["kind"] for f in store.findings()].count("verdict") == 2  # the A/A's and the A/B's official verdicts
 
 
 def test_verdict_below_the_power_requirement_is_preliminary(tmp_path):

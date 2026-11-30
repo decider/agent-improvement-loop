@@ -16,9 +16,9 @@ The floor is a minimum, not a confidence guarantee. The power check computes
 the real need from the A/A spread and `min_effect`, and refuses a design below
 it; a verdict with fewer known pairs than it needs is `preliminary`.
 
-Round 1 shows the scale: an A/A with 29% of pairs discordant (per-pair sd about
-0.55) needs about 69 pairs for +0.20, 122 for +0.15 and 275 for +0.10, and its
-noise band (0.19 at 48 pairs) must sit well below `min_effect`. A noise band
+Round 1 shows the scale: an A/A with 29% of pairs discordant needs about 100
+pairs for +0.20, 167 for +0.15 and 346 for +0.10, and its noise band (0.19 at
+48 pairs) must sit well below `min_effect`. A noise band
 shrinks with the square root of the A/A's pairs, so a targeted A/B often needs a
 larger A/A than the 10-pair floor (see `docs/round-1.md`, Power).
 

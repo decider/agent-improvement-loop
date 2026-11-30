@@ -7,18 +7,18 @@ A loop that improves an agent or multi-agent system: run it, find its failure mo
 ## Try it
 
 ```sh
-make setup-tau2 && make demo   # free: no API key, no model call; about five minutes
+make setup-tau2 && make demo   # free: no API key, no model call; about eight minutes
 ```
 
-The demo runs the whole loop on the example airline desk with a scripted desk and scripted customers on 12 τ²-bench airline tasks. The desk starts with a seeded weak triage prompt that sends cancellations to an agent that cannot cancel. Three pre-registered studies run through the budgeted queue, are graded by τ²-bench's own checks and decided:
+The demo runs the whole loop on the example airline desk with a scripted desk and scripted customers on 12 τ²-bench airline tasks, 2 seeds each. The desk starts with a seeded weak triage prompt that sends cancellations to an agent that cannot cancel. Three pre-registered studies run through the budgeted queue, are graded by τ²-bench's own checks and decided:
 
 | Study | Change | Decision |
 |---|---|---|
-| A/A | none | `no_effect` (12/12 pairs unchanged; sets the noise band) |
-| A/B | weak prompt → real fix | `promote` (4 cancellation tasks recovered, none regressed) |
+| A/A | none | `no_effect` (24/24 pairs unchanged; sets the noise band) |
+| A/B | weak prompt → real fix | `promote` (the 4 cancellation tasks recovered on both seeds, none regressed) |
 | A/B | weak prompt → placebo (friendlier tone, same routing) | `no_effect` |
 
-It prints each verdict and per-arm summary, and writes a review packet to `runs/demo/review/`. The A/Bs pass the power check because their `min_effect: 0.25` needs 7 known pairs of the 12: the A/A has no discordant pair, so its spread is the discordance floor (0.236 for 12 pairs).
+It prints each verdict and per-arm summary, and writes a review packet to `runs/demo/review/`. The A/Bs pass the power check because their `min_effect: 0.3`, just below the fix's +0.33, needs 21 known pairs of the 24. The scripted arms are deterministic, so the second seed repeats the first: this demonstrates the mechanics, not evidence.
 
 **With real models** (paid, 29 November 2026): on the desk with a seeded roster bug, the A/A gave `no_effect`, the real fix gave `promote` (+0.19 mean paired difference, interval +0.06 to +0.32, 10 recovered and 1 regressed over 48 pairs) and the placebo gave `no_effect`. About 4.5 USD per 96-run study. Results, what went wrong on the way and the designs: `docs/acceptance.md` and `examples/airline_desk/README.md`.
 
@@ -62,7 +62,7 @@ make test
 
 ## What the loop guarantees
 
-`docs/guarantees.md` lists 43 guarantees (unknown is never zero, a judge never grades its own model family, A/A before A/B, power checks, pre-registration, held-out tracking and so on), each with the code and the test that enforce it, or the skill that covers it when only a person can.
+`docs/guarantees.md` lists 44 guarantees (unknown is never zero, a judge never grades its own model family, A/A before A/B, power checks, pre-registration, held-out tracking and so on), each with the code and the test that enforce it, or the skill that covers it when only a person can.
 
 ## Credits
 

@@ -21,7 +21,7 @@ test-products:
 schemas:
 	.venv/bin/python -m improveloop.schemas --write
 # Free: the scripted airline desk through the whole loop (A/A, real fix, placebo). No keys, no model
-# calls; about five minutes (tau2 grading is CPU-bound, so more WORKERS threads do not help).
+# calls; about eight minutes (tau2 grading is CPU-bound, so more WORKERS threads do not help).
 DEMO := runs/demo
 DEMO_STUDIES := 1-aa-weak 2-ab-fix 3-ab-placebo
 demo:
