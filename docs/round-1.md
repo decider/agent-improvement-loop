@@ -8,18 +8,17 @@
 - Models: the desk ran `openai/gpt-4.1-mini` and the customer ran `openai/gpt-4.1-2025-04-14`.
 - Tasks: dev tasks with no facts to communicate.
 - Limits per run: 100 steps, 0.25 USD and 900 s.
-- Designs are in `examples/airline_desk/round-1/`. Records stay in `runs/round-1/`, outside Git.
+- Designs: `examples/airline_desk/round-1/`.
 
 ## Baseline (A/A `r1-aa-default`)
 
 - 24 dev tasks (a seeded sample of the 33 eligible) × 2 seeds = 48 pairs.
 - **Pass rate: 46/96 (48%).** No run was censored, invalid or unknown.
 - Mean paired difference +0.042, interval −0.104 to +0.188, decision `no_effect`. **The noise band is 0.1875.**
-- Cost: 2.49 USD (0.026 per run).
 
 ## Failure census (`r1-census-default-v1`, rubric v1)
 
-The cohort is all 96 baseline runs, since both arms are the same config. Each failed run has one first blocker. Every label has a quote that `improveloop census run` checked verbatim. Totals: 46 passed, 50 blocked, 0 censored, invalid or unknown. Run names below are arm/task/seed.
+The cohort is all 96 baseline runs, since both arms are the same config. Each failed run has one first blocker. Every label has a quote that `improveloop census run` checked verbatim. Totals: 46 passed, 50 blocked, 0 censored, invalid or unknown. Runs: arm/task/seed.
 
 | First blocker | Runs | Of 96 | Reached stage | Of reached | Class | Evidence (run, seq, verbatim) |
 |---|---|---|---|---|---|---|
@@ -34,11 +33,11 @@ The cohort is all 96 baseline runs, since both arms are the same config. Each fa
 
 - The three `eligibility.*` rows form one family: **a write the policy forbids**. It covers 29/96 runs (30%) and 29/50 failures (58%).
 - In each of these runs, the agent's input already held the facts it needed: the time in the policy, plus `created_at`, dates, cabin, insurance and membership in the tool results.
-- No failure was a crash, a tool error or a dropped handoff. Routing was almost always right.
+- No failure was a crash, tool error or dropped handoff.
 
 ## Hypothesis and lever
 
-- **Mechanism.** The specialist that owns a write tool calls it without applying the policy's preconditions. The contracts invite this: `cancel_reservation` says only "Cancel the whole reservation." It hides that the API checks no rules and always refunds. In task 39 the desk even promised a "cancel without refund".
+- **Mechanism.** The specialist that owns a write tool calls it without applying the policy's preconditions. The contracts invite this: `cancel_reservation` says only "Cancel the whole reservation." It hides that the API checks no rules and always refunds.
 - **Lever.** `tools.descriptions` (`tool_contract`). The skill maps class (b) to contracts rather than more facts, and an agent reads a contract when it calls the tool.
 - **Change.** One inline delta rewrites `cancel_reservation`, `update_reservation_flights` and `send_certificate`: what each really does, and what the caller must check first.
 - **Registered disproof.** No gain beyond the A/A band, an interval including zero, or a guardrail regression.
@@ -70,7 +69,7 @@ The cohort is all 96 baseline runs, since both arms are the same config. Each fa
 
 - One first blocker per run, with a quote for every claim, forced real reading of the runs.
 - The cause-class rule ruled out "add more facts".
-- Write-once designs with a registered disproof stopped me from reading the first A/B as a win.
+- A registered disproof stopped me reading the first A/B as a win.
 
 **Fell short**
 
@@ -78,6 +77,6 @@ The cohort is all 96 baseline runs, since both arms are the same config. Each fa
 2. **Retroactive verdicts.** `r1-aa-targets` shares the first A/B's evaluator version. Recomputing that A/B now would give `promote`, because the band shrinks to 0.114. Nothing checks that the A/A ran first. I did not recompute.
 3. **No power guidance.** A 48-pair A/A gave a 0.19 band that a fix for about 30% of runs can barely clear. The skills do not cover sizing the A/A for a targeted A/B, or dilution by guardrail tasks.
 4. **Census tooling counts checks, not causes.** Stages must be grader checks, so the cluster table and the reached-stage denominators were done by hand. Labels carry no event seq, and the quote check is only a substring test.
-5. **Review packet too short.** At 40 events and 200 characters per run it cannot show a first divergence. I wrote scratch transcript and write-diff readers.
+5. **Review packet too short.** At 40 events and 200 characters per run it cannot show a first divergence.
 6. **Campaign planning.** Reservations assume 0.25 USD per run against 0.025 measured, so each study is capped at 92 runs. There is no plan covering A/A, A/B, confirmation, integration and held-out runs together. Integration needs the full parent cohort, so even a `promote` could not have finished within this budget.
 7. **Lever conflict.** "Fix the data, not a hint" collides with protected tool results when the missing data lives there.
