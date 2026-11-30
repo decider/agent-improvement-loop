@@ -15,7 +15,9 @@ from ..checks import CheckResult
 from ..families import bare, family_of, same_family
 from ..records import RunRecord, ScenarioRef
 from ..store import Store
-from .base import KINDS, UNSTAMPED, Grader, GraderError, evaluator_version, finalize
+from .base import KINDS, UNSTAMPED, Grader, GraderError, evaluator_version, finalize, grader_version
+
+EVALUATOR = "evaluator_registered"  # findings kind: an evaluator version, its grader version and scenarios
 
 
 class ValidationFailed(RuntimeError):
@@ -104,19 +106,34 @@ def run_validated(product: Product, requests: Sequence[RunRequest], graders: Seq
     return records
 
 
+def register_evaluator(store: Store, graders: Sequence[Grader], scenarios: Sequence[ScenarioRef]) -> str:
+    """Log once which grader version and scenarios an evaluator version stands for.
+
+    Verdicts read this to match an A/A to a later A/B on a subset of its scenarios: same grader
+    version (code, config, thresholds, judge models) and every A/B scenario, at its version,
+    among the A/A's. Returns the evaluator version.
+    """
+    version = evaluator_version(graders, scenarios)
+    if not any(f.get("kind") == EVALUATOR and f.get("evaluator_version") == version for f in store.findings()):
+        store.add_finding({"kind": EVALUATOR, "evaluator_version": version, "grader_version": grader_version(graders),
+                           "scenarios": sorted({f"{s.id}@v{s.version}" for s in scenarios})})
+    return version
+
+
 def grade_runs(store: Store, run_ids: Sequence[str], graders: Sequence[Grader], *,
                scenarios: Sequence[ScenarioRef] | None = None) -> list[CheckResult]:
     """Grade each run with each grader and append the results. Returns the new results.
 
     The evaluator version covers ``scenarios`` when given (each run's scenario
-    must be among them), else the run's own scenario. A check already stored for
+    must be among them, and the version is registered with ``register_evaluator``),
+    else the run's own scenario. A check already stored for
     the same record and evaluator version is not graded again. The first grader
     error stops all grading; results appended before it stay.
     """
     names = [g.name for g in graders]
     if len(names) != len(set(names)):
         raise GraderError("grader names must be unique")
-    shared = evaluator_version(graders, scenarios) if scenarios is not None else None
+    shared = register_evaluator(store, graders, scenarios) if scenarios is not None else None
     allowed = {(s.id, s.version) for s in scenarios} if scenarios is not None else None
     added: list[CheckResult] = []
     for run_id in run_ids:

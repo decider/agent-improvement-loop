@@ -3,6 +3,12 @@
 Tests run in a fixed order and the first that applies decides:
 inconclusive, preliminary, no_effect, reject, promote. Every verdict, whatever
 its decision, is appended to the findings log.
+
+The first verdict logged for a study is its verdict. Recomputing it later logs a
+recheck and returns the first verdict; a different result is a mismatch, never a
+replacement. Below the known pairs the power check needs (``power.pairs_needed``,
+from the backing A/A), the decision is preliminary whatever the declared floor.
+A ``pilot`` is capped at preliminary.
 """
 
 from __future__ import annotations
@@ -17,16 +23,18 @@ from pydantic import BaseModel, ConfigDict
 from ..records import OutcomeState, RunRecord, canonical_sha256
 from ..store import Store
 from . import heldout
+from .baseline import AA_BLOCK, FINDING, RECHECK, find_baseline, first_verdicts, grader_version_of, registered_at
 from .design import ARMS, COST_PER_PAIR, StudyDesign, load_design
 from .evidence import load_runs, now, numeric, one_revision, passed, pick_checks, run_cost, scenario_key
+from .power import pairs_needed, variance_of
 
 Decision = Literal["inconclusive", "preliminary", "no_effect", "reject", "promote"]
 DECISIONS: tuple[Decision, ...] = ("inconclusive", "preliminary", "no_effect", "reject", "promote")
 PAIR_STATES = ("recovered", "regressed", "unchanged", "unknown", "censored", "invalid", "pending")
-FINDING = "verdict"
-AA_BLOCK = "aa_interval_excludes_zero"
 START_MISMATCH = "start_state_mismatch"  # a pair whose arms began from different recorded states
-NO_AA = "no_aa_baseline"  # no logged A/A for this revision, evaluator version and primary check
+NO_AA = "no_aa_baseline"  # no A/A logged before registration for this revision, graders, check and scenarios
+PILOT_CAP = "pilot: capped at preliminary"
+DECIDING_KINDS = ("ab", "integration")  # kinds whose verdict needs an A/A and the power check
 
 
 class _Strict(BaseModel):
@@ -64,6 +72,14 @@ class Verdict(_Strict):
     evidence_class: Literal["heldout", "development"]
     sample_floor: int
     decided_at: str
+    # Added with the power check; None in verdicts logged before it.
+    grader_version: str | None = None
+    min_effect: float | None = None
+    power: float | None = None
+    pairs_required: int | None = None  # known pairs the power check needs (None: not computed or unreachable)
+    power_baseline: str | None = None  # the A/A study whose variance and band were used
+    discordant: int | None = None  # pairs in the denominator whose arms differ
+    diff_sd: float | None = None  # sample standard deviation of the per-pair differences
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -82,8 +98,15 @@ def bootstrap_ci(diffs: Sequence[float], *, confidence: float, samples: int, see
 def decide(
     *, kind: str, problems: Sequence[str], n: int, floor: int, mean: float | None,
     ci: tuple[float, float] | None, band: float, min_effect: float, guardrails: Sequence[tuple[str, str]],
+    power_floor: int | None = None, power_problem: str | None = None,
 ) -> tuple[Decision, list[str]]:
-    """The fixed order of tests. Returns the decision and its reasons."""
+    """The fixed order of tests. Returns the decision and its reasons.
+
+    ``power_floor`` (known pairs the power check needs) raises the floor; ``power_problem``
+    (no min_effect, or min_effect inside the noise band) makes it preliminary. ``min_effect``
+    rejects only when the whole interval lies below it, so a true effect of min_effect is
+    promoted with the planned power. A ``pilot`` never goes past preliminary.
+    """
     reasons = list(problems)
     if mean is None or ci is None:
         reasons.append("no_pairs_in_denominator")
@@ -96,12 +119,25 @@ def decide(
     assert mean is not None and ci is not None
     if n < floor:
         return "preliminary", [f"{n} pairs below the floor of {floor}"]
+    if power_problem:
+        return "preliminary", [power_problem]
+    if power_floor is not None and n < power_floor:
+        return "preliminary", [f"{n} known pairs below the {power_floor} the power check needs"]
+    decision, why = _rule(kind=kind, mean=mean, ci=ci, band=band, min_effect=min_effect, guardrails=guardrails)
+    if kind == "pilot":
+        return "preliminary", [f"{PILOT_CAP} (the rule alone gives {decision})", *why]
+    return decision, why
+
+
+def _rule(*, kind: str, mean: float, ci: tuple[float, float], band: float, min_effect: float,
+          guardrails: Sequence[tuple[str, str]]) -> tuple[Decision, list[str]]:
     if kind == "aa" or ci[0] <= 0 <= ci[1] or abs(mean) <= band:
         return "no_effect", ["interval includes zero" if ci[0] <= 0 <= ci[1] else "inside the A/A noise band"]
     failed = [f"guardrail_failed:{m}" for m, s in guardrails if s == "fail"]
-    if failed or mean < 0 or mean < min_effect:
+    below = mean >= 0 and ci[1] < min_effect
+    if failed or mean < 0 or below:
         return "reject", failed + (["treatment worse"] if mean < 0 else []) + (
-            ["below the minimum effect"] if 0 <= mean < min_effect else [])
+            ["the interval lies below the minimum effect"] if below else [])
     return "promote", ["beats control beyond the noise band; guardrails pass"]
 
 
@@ -124,123 +160,203 @@ def _config_diff(control: dict[str, Any], treatment: dict[str, Any]) -> dict[str
     return {k: treatment.get(k, missing) for k in keys if control.get(k, missing) != treatment.get(k, missing)}
 
 
-def _aa_findings(store: Store, design: StudyDesign, revision: str | None, version: str | None) -> list[dict[str, Any]]:
-    mine = {scenario_key(s) for s in design.scenarios}
-    return [f["verdict"] for f in store.findings()
-            if f.get("kind") == FINDING and f["verdict"]["kind"] == "aa"
-            and f["verdict"]["product_revision"] == revision and f["verdict"]["evaluator_version"] == version
-            and f["verdict"]["primary_check"] == design.primary.check and mine & set(f["verdict"]["scenarios"])]
+class _Evidence:
+    """What a study's stored data says before any decision: pairs, guardrails, problems."""
+
+    def __init__(self, store: Store, study_id: str, evaluator_version: str | None) -> None:
+        design, problems = load_design(store, study_id)
+        entries = store.index(study_id)
+        records = load_runs(store, [e.run_id for e in entries], purpose=f"verdict {study_id}")
+        revision = one_revision(records.values(), expected=design.parent_revision)
+        names = [design.primary.check] + [g.metric for g in design.guardrails if g.metric != COST_PER_PAIR]
+        version, checks = pick_checks(store, records, names, evaluator_version)
+        wrong_kind = {c.check for row in checks.values() for c in row.values()
+                      if c.check == design.primary.check and c.kind != "outcome"}
+        if wrong_kind:
+            problems.append("primary_check_is_not_an_outcome")
+
+        # Pair runs by (scenario, seed, replicate).
+        planned = {(scenario_key(s), seed, rep) for s in design.scenarios for seed in design.seeds
+                   for rep in range(design.replicates)}
+        slots: dict[tuple[str, int | None, int], dict[str, str]] = {key: {} for key in planned}
+        for e in entries:
+            key = (scenario_key(e.scenario), e.seed, e.replicate)
+            if key not in slots or e.arm not in ARMS:
+                problems.append("unplanned_run")
+                continue
+            if slots[key].setdefault(e.arm, e.run_id) != e.run_id:
+                problems.append("duplicate_run_in_pair")
+            record = records.get(e.run_id)
+            if record and (scenario_key(record.scenario), record.seed) != key[:2]:
+                problems.append("record_does_not_match_index")
+
+        counts = dict.fromkeys(PAIR_STATES, 0)
+        outcomes: list[tuple[float, float]] = []  # (control, treatment) per pair in the denominator
+        guard_diffs: dict[str, list[float]] = {g.metric: [] for g in design.guardrails}
+        guard_unknown = dict.fromkeys(guard_diffs, 0)
+        exposed = True
+        for key in sorted(slots, key=repr):
+            c_id, t_id = slots[key].get("control"), slots[key].get("treatment")
+            c, t = records.get(c_id or ""), records.get(t_id or "")
+            cc, tc = checks.get(c_id or "", {}), checks.get(t_id or "", {})
+            cp, tp = passed(cc.get(design.primary.check)), passed(tc.get(design.primary.check))
+            state = _pair_state(c, t, cp, tp)
+            if c is not None and t is not None and c.start_state.sha256 != t.start_state.sha256:
+                state = "invalid"  # unmatched starts: out of every denominator, and the verdict is inconclusive
+                problems.append(START_MISMATCH)
+            counts[state] += 1
+            if c is None or t is None:
+                continue
+            if _config_diff(c.config, t.config) != design.delta:
+                exposed = False
+            if state in ("recovered", "regressed", "unchanged"):
+                outcomes.append((float(bool(cp)), float(bool(tp))))
+            elif design.primary.denominator == "all_pairs" and state != "invalid":
+                outcomes.append((float(bool(cp) and c.outcome_state is OutcomeState.known),
+                                 float(bool(tp) and t.outcome_state is OutcomeState.known)))
+            if state == "invalid":
+                continue
+            for g in design.guardrails:
+                cv, tv = ((run_cost(c), run_cost(t)) if g.metric == COST_PER_PAIR
+                          else (numeric(cc.get(g.metric)), numeric(tc.get(g.metric))))
+                if cv is None or tv is None:
+                    guard_unknown[g.metric] += 1
+                else:
+                    guard_diffs[g.metric].append(tv - cv)
+        if not exposed:
+            problems.append("treatment_not_exposed")
+
+        self.design, self.problems, self.records = design, problems, records
+        self.revision, self.version, self.counts, self.outcomes = revision, version, counts, outcomes
+        self.guardrails = []
+        for g in design.guardrails:
+            ds = guard_diffs[g.metric]
+            mean_g = statistics.fmean(ds) if ds else None
+            worse = None if mean_g is None else (-mean_g if g.higher_is_better else mean_g)
+            status = "unknown" if worse is None else ("pass" if worse <= g.max_regression else "fail")
+            self.guardrails.append(GuardrailResult(metric=g.metric, mean_diff=mean_g, known_pairs=len(ds),
+                                                   unknown_pairs=guard_unknown[g.metric],
+                                                   max_regression=g.max_regression, status=status))
 
 
-def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None, at: str | None = None) -> Verdict:
-    """Judge a study from its stored design, index, records and checks, and log the verdict.
+def paired_outcomes(store: Store, study_id: str, *, evaluator_version: str | None = None) -> list[tuple[bool, bool]]:
+    """(control passed, treatment passed) for each pair in the study's denominator, as a verdict pairs them.
+    Reads stored data only; logs nothing (apart from held-out reads)."""
+    return [(bool(c), bool(t)) for c, t in _Evidence(store, study_id, evaluator_version).outcomes]
+
+
+def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | None = None,
+                    at: str | None = None) -> Verdict:
+    """Judge a study from its stored design, index, records and checks, without logging the verdict.
 
     Raises ``StaleEvidence`` rather than pool runs from other product revisions
     or checks from other evaluator versions.
     """
-    design, problems = load_design(store, study_id)
-    entries = store.index(study_id)
-    records = load_runs(store, [e.run_id for e in entries], purpose=f"verdict {study_id}")
-    revision = one_revision(records.values(), expected=design.parent_revision)
-    names = [design.primary.check] + [g.metric for g in design.guardrails if g.metric != COST_PER_PAIR]
-    version, checks = pick_checks(store, records, names, evaluator_version)
-    wrong_kind = {c.check for row in checks.values() for c in row.values()
-                  if c.check == design.primary.check and c.kind != "outcome"}
-    if wrong_kind:
-        problems.append("primary_check_is_not_an_outcome")
-
-    # Pair runs by (scenario, seed, replicate).
-    planned = {(scenario_key(s), seed, rep) for s in design.scenarios for seed in design.seeds
-               for rep in range(design.replicates)}
-    slots: dict[tuple[str, int | None, int], dict[str, str]] = {key: {} for key in planned}
-    for e in entries:
-        key = (scenario_key(e.scenario), e.seed, e.replicate)
-        if key not in slots or e.arm not in ARMS:
-            problems.append("unplanned_run")
-            continue
-        if slots[key].setdefault(e.arm, e.run_id) != e.run_id:
-            problems.append("duplicate_run_in_pair")
-        record = records.get(e.run_id)
-        if record and (scenario_key(record.scenario), record.seed) != key[:2]:
-            problems.append("record_does_not_match_index")
-
-    counts = dict.fromkeys(PAIR_STATES, 0)
-    diffs: list[float] = []
-    guard_diffs: dict[str, list[float]] = {g.metric: [] for g in design.guardrails}
-    guard_unknown = dict.fromkeys(guard_diffs, 0)
-    exposed = True
-    for key in sorted(slots, key=repr):
-        c_id, t_id = slots[key].get("control"), slots[key].get("treatment")
-        c, t = records.get(c_id or ""), records.get(t_id or "")
-        cc, tc = checks.get(c_id or "", {}), checks.get(t_id or "", {})
-        cp, tp = passed(cc.get(design.primary.check)), passed(tc.get(design.primary.check))
-        state = _pair_state(c, t, cp, tp)
-        if c is not None and t is not None and c.start_state.sha256 != t.start_state.sha256:
-            state = "invalid"  # unmatched starts: out of every denominator, and the verdict is inconclusive
-            problems.append(START_MISMATCH)
-        counts[state] += 1
-        if c is None or t is None:
-            continue
-        if _config_diff(c.config, t.config) != design.delta:
-            exposed = False
-        if state in ("recovered", "regressed", "unchanged"):
-            diffs.append(float(bool(tp)) - float(bool(cp)))
-        elif design.primary.denominator == "all_pairs" and state != "invalid":
-            diffs.append(float(bool(tp) and t.outcome_state is OutcomeState.known)
-                         - float(bool(cp) and c.outcome_state is OutcomeState.known))
-        if state == "invalid":
-            continue
-        for g in design.guardrails:
-            cv, tv = ((run_cost(c), run_cost(t)) if g.metric == COST_PER_PAIR
-                      else (numeric(cc.get(g.metric)), numeric(tc.get(g.metric))))
-            if cv is None or tv is None:
-                guard_unknown[g.metric] += 1
-            else:
-                guard_diffs[g.metric].append(tv - cv)
-    if not exposed:
-        problems.append("treatment_not_exposed")
-
-    guardrails = []
-    for g in design.guardrails:
-        ds = guard_diffs[g.metric]
-        mean_g = statistics.fmean(ds) if ds else None
-        worse = None if mean_g is None else (-mean_g if g.higher_is_better else mean_g)
-        status = "unknown" if worse is None else ("pass" if worse <= g.max_regression else "fail")
-        guardrails.append(GuardrailResult(metric=g.metric, mean_diff=mean_g, known_pairs=len(ds),
-                                          unknown_pairs=guard_unknown[g.metric], max_regression=g.max_regression,
-                                          status=status))
+    ev = _Evidence(store, study_id, evaluator_version)
+    design, problems, revision, version = ev.design, ev.problems, ev.revision, ev.version
+    diffs = [t - c for c, t in ev.outcomes]
+    grader_version = grader_version_of(store, version)
 
     band: float | None = None
+    required: int | None = None
+    power_problem: str | None = None
+    baseline_id: str | None = None
     if design.kind != "aa":
-        aas = _aa_findings(store, design, revision, version)
-        if not aas:
+        found = find_baseline(store, revision=revision, check=design.primary.check,
+                              scenarios=[scenario_key(s) for s in design.scenarios], evaluator_version=version,
+                              grader_version=grader_version, before=registered_at(store, study_id))
+        if not found.covering and design.kind in DECIDING_KINDS:
             problems.append(NO_AA)
-        if any(AA_BLOCK in a["reasons"] for a in aas):
+        if found.blocking:
             problems.append("aa_blocks_scope")
-        mine = {scenario_key(s) for s in design.scenarios}
-        settled = [a for a in aas if a["decision"] == "no_effect" and mine <= set(a["scenarios"])]
-        if settled:
-            band = max(abs(settled[-1]["ci_low"]), abs(settled[-1]["ci_high"]))
+        aa = found.aa
+        if aa is not None:
+            baseline_id = aa["study_id"]
+            band = found.band if aa["decision"] == "no_effect" else None
+            var = variance_of(aa)
+            required = pairs_needed(var.sd, design.min_effect, band=found.band, alpha=round(1 - design.confidence, 12),
+                                    power=design.power)
+            if design.kind in DECIDING_KINDS and required is None:
+                power_problem = ("no min_effect declared; power cannot be checked" if design.min_effect <= 0 else
+                                 f"min_effect {design.min_effect:g} does not exceed the A/A noise band "
+                                 f"{found.band:.3f}; no number of pairs can detect it")
 
     mean = statistics.fmean(diffs) if diffs else None
     ci = bootstrap_ci(diffs, confidence=design.confidence, samples=design.bootstrap_samples, seed=design.bootstrap_seed)
     decision, reasons = decide(kind=design.kind, problems=sorted(set(problems)), n=len(diffs),
                                floor=design.sample_floor, mean=mean, ci=ci, band=band or 0.0,
-                               min_effect=design.min_effect, guardrails=[(g.metric, g.status) for g in guardrails])
-    classes = {heldout.evidence_class(store, r.scenario, rid) for rid, r in records.items()}
-    result = Verdict(
+                               min_effect=design.min_effect, guardrails=[(g.metric, g.status) for g in ev.guardrails],
+                               power_floor=required if design.kind in DECIDING_KINDS else None,
+                               power_problem=power_problem)
+    classes = {heldout.evidence_class(store, r.scenario, rid) for rid, r in ev.records.items()}
+    return Verdict(
         study_id=study_id, design_sha256=design.sha256(), kind=design.kind, decision=decision,
         reasons=tuple(reasons), product_revision=revision, evaluator_version=version,
-        primary_check=design.primary.check, denominator=design.primary.denominator, counts=counts,
+        primary_check=design.primary.check, denominator=design.primary.denominator, counts=ev.counts,
         n=len(diffs), mean_diff=mean, ci_low=ci[0] if ci else None, ci_high=ci[1] if ci else None,
-        confidence=design.confidence, noise_band=band, guardrails=tuple(guardrails),
+        confidence=design.confidence, noise_band=band, guardrails=tuple(ev.guardrails),
         scenarios=tuple(scenario_key(s) for s in design.scenarios),
         evidence_class="heldout" if classes == {"heldout"} else "development",
         sample_floor=design.sample_floor, decided_at=at or now(),
+        grader_version=grader_version, min_effect=design.min_effect, power=design.power,
+        pairs_required=required, power_baseline=baseline_id, discordant=sum(1 for d in diffs if d),
+        diff_sd=statistics.stdev(diffs) if len(diffs) > 1 else (0.0 if diffs else None),
     )
-    store.add_finding({"kind": FINDING, "verdict_sha256": result.sha256(), "verdict": result.model_dump(mode="json")})
-    return result
+
+
+IGNORED_IN_RECHECK = ("decided_at",)
+
+
+def mismatches(official: dict[str, Any], recomputed: Verdict) -> dict[str, dict[str, Any]]:
+    """Fields where a recomputed verdict differs from the logged one. Only fields the logged
+    verdict has are compared, so a verdict logged by an older version is not flagged for
+    fields it never had."""
+    fresh = recomputed.model_dump(mode="json")
+    return {k: {"official": v, "recomputed": fresh.get(k)} for k, v in official.items()
+            if k not in IGNORED_IN_RECHECK and fresh.get(k) != v}
+
+
+class Recheck(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    study_id: str
+    official_sha256: str
+    matches: bool
+    mismatch: dict[str, dict[str, Any]]
+    recomputed: dict[str, Any]
+    at: str
+
+
+def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None, at: str | None = None) -> Verdict:
+    """The study's verdict. The first call logs it; later calls recompute, log a recheck
+    (``verdict_recheck``, with any mismatch) and return the first verdict unchanged.
+
+    Raises ``StaleEvidence`` rather than pool runs from other product revisions
+    or checks from other evaluator versions.
+    """
+    fresh = compute_verdict(store, study_id, evaluator_version=evaluator_version, at=at)
+    first = first_verdicts(store).get(study_id)
+    if first is None:
+        store.add_finding({"kind": FINDING, "verdict_sha256": fresh.sha256(), "verdict": fresh.model_dump(mode="json")})
+        return fresh
+    _, finding = first
+    diff = mismatches(finding["verdict"], fresh)
+    check = Recheck(study_id=study_id, official_sha256=finding["verdict_sha256"], matches=not diff, mismatch=diff,
+                    recomputed=fresh.model_dump(mode="json"), at=at or now())
+    store.add_finding({"kind": RECHECK, **check.model_dump(mode="json")})
+    return Verdict.model_validate(finding["verdict"])
+
+
+def rechecks(store: Store, study_id: str) -> list[Recheck]:
+    return [Recheck.model_validate({k: v for k, v in f.items() if k != "kind"})
+            for f in store.findings() if f.get("kind") == RECHECK and f.get("study_id") == study_id]
+
+
+def official_verdicts(store: Store) -> dict[str, Verdict]:
+    """Each study's verdict: its first logged one."""
+    return {sid: Verdict.model_validate(f["verdict"]) for sid, (_, f) in first_verdicts(store).items()}
 
 
 def logged_verdicts(store: Store) -> dict[str, Verdict]:
+    """Every logged verdict by its sha256, including later ones an older version logged for the same
+    study. Use ``official_verdicts`` for each study's verdict."""
     return {f["verdict_sha256"]: Verdict.model_validate(f["verdict"]) for f in store.findings() if f.get("kind") == FINDING}

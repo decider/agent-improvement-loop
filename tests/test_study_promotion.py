@@ -99,3 +99,14 @@ def test_a_second_study_on_a_used_heldout_scenario_is_development(tmp_path):
     run_study(store, design(study_id="held3", scenarios=(HELD,), sample_floor=1), treatment_wins)
     assert verdict(store, "held1").evidence_class == "heldout"
     assert verdict(store, "held3").evidence_class == "development"
+
+
+def test_promotion_cites_only_a_study_first_verdict(tmp_path):
+    store = Store(tmp_path)
+    first = integration(store, outcome=no_difference)
+    assert first.decision == "no_effect"
+    later = first.model_copy(update={"decision": "promote", "reasons": ("edited",)})
+    store.add_finding({"kind": "verdict", "verdict_sha256": later.sha256(), "verdict": later.model_dump(mode="json")})
+    with pytest.raises(PromotionRefused, match="first verdict"):
+        promote(store, candidate_revision="c", scope="s", verdicts=[later.sha256()], current_revision="rev1",
+                root_scenarios=ROOT, decider="lead")

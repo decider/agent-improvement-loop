@@ -13,7 +13,7 @@ import pytest
 
 from improveloop.cli import main as improveloop
 from improveloop.store import Store
-from improveloop.study.verdict import logged_verdicts
+from improveloop.study.verdict import official_verdicts
 
 from tau2_baseline import data
 
@@ -47,7 +47,7 @@ def demo(tmp_path_factory):
 
 
 def verdicts(root):
-    return {v.study_id: v for v in logged_verdicts(Store(root)).values()}
+    return official_verdicts(Store(root))
 
 
 def test_demo_decisions(demo):
@@ -56,6 +56,9 @@ def test_demo_decisions(demo):
     assert v["desk-ab-fix"].decision == "promote", v["desk-ab-fix"].reasons
     assert v["desk-ab-placebo"].decision in ("no_effect", "reject")
     assert all(x.n == 12 and x.sample_floor <= x.n for x in v.values())
+    # The power check passed before any spend and holds at verdict time: 7 known pairs needed of 12.
+    assert v["desk-ab-fix"].pairs_required == v["desk-ab-placebo"].pairs_required == 7
+    assert v["desk-ab-fix"].power_baseline == "desk-aa-weak"
 
 
 def test_the_fix_recovers_exactly_the_cancellations(demo):

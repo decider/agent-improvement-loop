@@ -1,3 +1,5 @@
+# As run in round 1, before the power check existed. The check now refuses it before spend: min_effect 0.1
+# is inside its A/A's noise band (see docs/round-1.md, Power).
 # PAID: real models. Confirmation of the unchanged candidate from r1-ab-write-contracts
 # (decision there: inconclusive no_aa_baseline as registered; no_effect when regraded under the
 # 24-task A/A's evaluator version: +0.156, interval +0.044 to +0.267, band 0.1875).

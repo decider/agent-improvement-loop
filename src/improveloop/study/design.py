@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 from ..boundary import Limits, ModelRoute, RunRequest
 from ..levers import LeverManifest
@@ -22,6 +22,12 @@ from .evidence import now, scenario_key
 COST_PER_PAIR = "cost_per_pair"
 REGISTERED = "design_registered"
 ARMS = ("control", "treatment")
+ALPHA = 0.05  # two-sided significance of the power check; a design's confidence may only be higher
+POWER = 0.80  # chance of detecting min_effect; a design's power may only be higher
+LEGACY = "legacy"  # validation context for designs stored before min_effect was required
+# Fields added after designs were first stored: left out of the hash while at their default,
+# so a design stored earlier keeps its registered hash.
+_LATER_FIELDS = {"power": POWER}
 
 
 class _Strict(BaseModel):
@@ -60,14 +66,16 @@ def guardrail_problems(design: "StudyDesign") -> list[str]:
 
 class StudyDesign(_Strict):
     study_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-    kind: Literal["ab", "aa", "integration"] = "ab"
+    kind: Literal["ab", "aa", "integration", "pilot"] = "ab"
     hypothesis: str = Field(min_length=10)
     lever: str | None = Field(default=None, description="The one lever changed; None for an A/A.")
     delta: dict[str, Any] = Field(default_factory=dict, description="Config the treatment changes.")
     base_config: dict[str, Any] = Field(default_factory=dict)
     primary: PrimaryMetric
     disproved_if: str = Field(min_length=5, description="The result that would disprove the hypothesis.")
-    min_effect: float = Field(default=0.0, ge=0, description="A mean paired difference below this disproves it.")
+    min_effect: float = Field(default=0.0, ge=0, description="The smallest gain worth finding. Required (> 0) for "
+                              "ab and integration designs; it sizes the study, and an interval wholly below it rejects.")
+    power: float = Field(default=POWER, ge=POWER, lt=1, description="Chance of detecting min_effect. Only stricter.")
     guardrails: tuple[Guardrail, ...]
     sample_floor: int = Field(ge=1)
     stop_rule: str = Field(min_length=5)
@@ -83,12 +91,19 @@ class StudyDesign(_Strict):
     bootstrap_seed: int = 0
 
     @model_validator(mode="after")
-    def _rules(self) -> "StudyDesign":
+    def _rules(self, info: ValidationInfo) -> "StudyDesign":
         if self.kind == "aa":
             if self.delta or self.lever:
                 raise ValueError("an A/A design changes nothing: no lever and an empty delta")
         elif not self.delta or not self.lever:
-            raise ValueError("an A/B or integration design names one lever and a non-empty delta")
+            raise ValueError("an A/B, pilot or integration design names one lever and a non-empty delta")
+        legacy = bool(info.context and info.context.get(LEGACY))
+        if self.kind in ("ab", "integration") and not legacy:
+            if self.min_effect <= 0:
+                raise ValueError("an A/B or integration design declares min_effect > 0, the smallest gain worth "
+                                 "finding; it sizes the study (use kind: pilot for an underpowered first look)")
+            if self.confidence < 1 - ALPHA - 1e-12:
+                raise ValueError(f"confidence may only be stricter than {1 - ALPHA:g} for an A/B or integration design")
         if COST_PER_PAIR not in {g.metric for g in self.guardrails}:
             raise ValueError(f"guardrails must include {COST_PER_PAIR}")
         keys = [scenario_key(s) for s in self.scenarios]
@@ -99,7 +114,11 @@ class StudyDesign(_Strict):
         return self
 
     def sha256(self) -> str:
-        return canonical_sha256(self.model_dump(mode="json"))
+        data = self.model_dump(mode="json")
+        for key, default in _LATER_FIELDS.items():
+            if data.get(key) == default:
+                data.pop(key)
+        return canonical_sha256(data)
 
     def arm_config(self, arm: str) -> dict[str, Any]:
         return dict(self.base_config) if arm == "control" else {**self.base_config, **self.delta}
@@ -114,6 +133,11 @@ class StudyDesign(_Strict):
         problems = [f"{k} is not a config key of {lever.id}" for k in self.delta if k not in lever.config_keys]
         problems += [f"{k} sets a pinned model" for k in self.delta if k.startswith("model.") and k[6:] in manifest.model_pins]
         return problems
+
+    @property
+    def index_kind(self) -> Literal["ab", "aa", "integration"]:
+        """The kind written to the index, whose schema is frozen: a pilot is indexed as an A/B."""
+        return "ab" if self.kind == "pilot" else self.kind
 
     def run_id(self, arm: str, scenario: ScenarioRef, seed: int | None, replicate: int) -> str:
         sid = re.sub(r"[^A-Za-z0-9_.-]", "_", scenario.id)
@@ -131,7 +155,7 @@ class StudyDesign(_Strict):
                             RunRequest(run_id=rid, scenario=scenario, seed=seed, config=self.arm_config(arm),
                                        routes=self.routes, limits=self.limits),
                             IndexEntry(run_id=rid, study_id=self.study_id, arm=arm, scenario=scenario,
-                                       seed=seed, replicate=rep, kind=self.kind),
+                                       seed=seed, replicate=rep, kind=self.index_kind),
                         ))
         return out
 
@@ -169,7 +193,7 @@ def plan(store: Store, design: StudyDesign, *, manifest: LeverManifest | None = 
 def load_design(store: Store, study_id: str) -> tuple[StudyDesign, list[str]]:
     """The stored design and any integrity problems (edited or unregistered)."""
     stored = store.get_design(study_id)
-    design = StudyDesign.model_validate(stored["design"])
+    design = StudyDesign.model_validate(stored["design"], context={LEGACY: True})
     problems = []
     registered = registered_hashes(store, study_id)
     if not registered:

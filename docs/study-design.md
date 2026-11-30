@@ -31,12 +31,14 @@ routes:
   - {role: agent, transport: scripted, model: scripted/oracle}
 ```
 
-For an A/B, change `kind` and name one lever and its config change:
+For an A/B, change `kind`, name one lever and its config change, and declare the smallest gain worth
+finding:
 
 ```yaml
 kind: ab
 lever: instructions.agent            # a lever id from the product's levers file
 delta: {prompts.agent: agent_v2.md}  # config keys of that lever, set in the treatment arm only
+min_effect: 0.15                     # required: sizes the study (see Power below)
 ```
 
 ## Three kinds of study
@@ -59,7 +61,7 @@ Required means the design is refused without it.
 | Field | Required | Meaning |
 |---|---|---|
 | `study_id` | yes | Letters, digits, `_`, `.`, `-`; starts with a letter or digit. A new id for every changed design. |
-| `kind` | no, default `ab` | `aa`, `ab` or `integration` (above). |
+| `kind` | no, default `ab` | `aa`, `ab`, `integration` or `pilot` (above). |
 | `hypothesis` | yes | At least 10 characters: what the change does and why. |
 | `lever` | for `ab` and `integration` | The one lever id changed. Must exist in the product's levers file. |
 | `delta` | for `ab` and `integration` | Config the treatment arm changes. Every key must be a `config_keys` entry of `lever`; no key may set a pinned model. |
@@ -67,9 +69,10 @@ Required means the design is refused without it.
 | `primary.check` | yes | The name of a grader result the project's graders produce, for example `product:reward` (a product check passed through by `product_check_graders`) or the name of an `OutcomeGrader`. |
 | `primary.denominator` | no, default `known_pairs` | `known_pairs`: pairs with both outcomes known. `all_pairs`: every pair except invalid setup, with censored or unknown outcomes counted as not passing. |
 | `disproved_if` | yes | The result that would disprove the hypothesis, in words. |
-| `min_effect` | no, default 0 | A mean paired difference below this is `reject`. |
+| `min_effect` | for `ab` and `integration` | The smallest gain worth finding, above 0. It sizes the study (Power, above); an interval wholly below it is `reject`. |
+| `power` | no, default 0.80 | Chance of detecting `min_effect`. May only be raised. |
 | `guardrails` | yes | A list of `{metric, max_regression, higher_is_better}`. Must include `cost_per_pair` (run cost in USD; set `higher_is_better: false` to block cost rises). Other metrics are grader result names, such as `product:db_match` or an invariant's name. |
-| `sample_floor` | yes | Matched pairs needed for a decision; fewer gives `preliminary`. See the [sample floors](../skills/design-study/references/sample-floors.md). |
+| `sample_floor` | yes | Matched pairs needed for a decision; fewer gives `preliminary`. The power check can only raise it. See the [sample floors](../skills/design-study/references/sample-floors.md). |
 | `stop_rule` | yes | When the study stops, in words. Never "when it looks good". |
 | `scenarios` | yes, at least one | `{id, version, split, tags}` per scenario. Unique. |
 | `seeds` | no, default `[null]` | One run per seed per scenario per arm. Unique. |
@@ -78,7 +81,7 @@ Required means the design is refused without it.
 | `parent_scenarios` | yes, at least one | The original (root) scenario set the study descends from. For a first study, the same list as `scenarios`. |
 | `routes` | no, but usually needed | One `{role, transport, model, options}` per role. Each role the project requires needs exactly one route, matching its pin (see [projects](projects.md)). `scripted` routes make no model call. |
 | `limits` | no | `{max_steps, max_cost_usd, timeout_s}`, the same for both arms. A paid (non-scripted) route needs `max_cost_usd`. |
-| `confidence` | no, default 0.95 | Level of the paired bootstrap interval. |
+| `confidence` | no, default 0.95 | Level of the paired bootstrap interval; 1 minus the power check's alpha. At least 0.95 for `ab` and `integration`. |
 | `bootstrap_samples` | no, default 2000 | At least 100. |
 | `bootstrap_seed` | no, default 0 | Fixes the interval so a verdict can be recomputed. |
 
@@ -99,3 +102,5 @@ refused before any run. Unknown scenario ids or versions are refused too.
 - A paid route without `limits.max_cost_usd`, a paid design in a campaign with no `--max-usd`, or a
   summed worst case above what is left in the campaign.
 - With `--changed-from GIT_REF`: a changed file that is protected or outside every lever.
+- An `ab` or `integration` design with no matching A/A, an A/A whose interval excludes zero, a
+  `min_effect` inside the A/A noise band, or fewer planned known pairs than the power check needs.

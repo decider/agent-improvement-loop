@@ -12,6 +12,8 @@ primary:
   check: product:reward
 disproved_if: >-
   Reward is unchanged (the expected result for a placebo).
+# The smallest gain worth finding; the same as the real fix.
+min_effect: 0.25
 guardrails:
   - {metric: cost_per_pair, max_regression: 0.0}
   - {metric: "product:db_match", max_regression: 0.0}

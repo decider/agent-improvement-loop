@@ -43,7 +43,7 @@ def design(**over: Any) -> StudyDesign:
         study_id="st1", kind="ab", hypothesis="Shorter instructions raise the solve rate.",
         lever="settings.agent", delta={"agent.temperature": 0.0}, base_config={"agent.temperature": 0.7},
         primary=PrimaryMetric(check="solved"), disproved_if="Solve rate does not rise by 0.1.",
-        min_effect=0.1, guardrails=(Guardrail(metric=COST_PER_PAIR, higher_is_better=False, max_regression=0.05),),
+        min_effect=0.5, guardrails=(Guardrail(metric=COST_PER_PAIR, higher_is_better=False, max_regression=0.05),),
         sample_floor=4, stop_rule="Stop at the floor or after 40 pairs.", scenarios=(S1, S2), seeds=(0, 1, 2),
         parent_revision="rev1", parent_scenarios=(S1, S2),
     )

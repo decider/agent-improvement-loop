@@ -1,3 +1,5 @@
+# As run in round 1, before the power check existed. The check now refuses it before spend: min_effect 0.1
+# is inside its A/A's noise band (see docs/round-1.md, Power).
 # PAID: real models. Round 1 A/B on the default desk.
 # Census (r1-census-default-v1, cohort = the 96 runs of r1-aa-default): the
 # largest first-blocker family is "a write the policy forbids" (29 of 96 runs,

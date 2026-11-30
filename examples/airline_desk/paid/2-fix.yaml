@@ -12,6 +12,8 @@ primary:
   check: product:reward
 disproved_if: No gain in reward beyond the A/A noise band, or the database guardrail
   regresses.
+# The smallest gain worth finding; with this set's A/A (2/47 pairs discordant, band 0.06) the power check needs about 25 known pairs.
+min_effect: 0.15
 guardrails:
 - metric: cost_per_pair
   max_regression: 0.0

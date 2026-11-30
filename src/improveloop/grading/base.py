@@ -129,3 +129,10 @@ def evaluator_version(graders: Sequence[Grader], scenarios: Iterable[ScenarioRef
     scenarios_part = sorted({(s.id, s.version) for s in scenarios})
     judges = sorted({*judge_models, *(m for g in graders if (m := getattr(g, "judge_model", None)))})
     return canonical_sha256({"graders": graders_part, "scenarios": scenarios_part, "judge_models": judges})
+
+
+def grader_version(graders: Sequence[Grader], judge_models: Iterable[str] = ()) -> str:
+    """The evaluator version without the scenario list: grader names, versions, source, config,
+    thresholds and judge models. Two studies graded by the same graders share it whatever their
+    scenario lists; scenario versions are matched apart, by their ``id@vN`` keys."""
+    return evaluator_version(graders, (), judge_models)

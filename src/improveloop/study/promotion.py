@@ -1,7 +1,8 @@
 """Promotion records: who adopted which candidate, on what evidence.
 
 Promotion needs a cited integration verdict that decided ``promote`` on the
-current product revision over exactly the original (root) scenarios.
+current product revision over exactly the original (root) scenarios. Only each
+study's first logged verdict can be cited; a later recomputation cannot.
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..records import ScenarioRef
 from ..store import Store
 from .evidence import now, scenario_key
-from .verdict import logged_verdicts
+from .baseline import first_verdicts
+from .verdict import Verdict
 
 FINDING = "promotion"
 
@@ -38,10 +40,10 @@ def promote(
     root_scenarios: Sequence[ScenarioRef], decider: str, at: str | None = None,
 ) -> PromotionRecord:
     """Record a promotion in the findings log, or refuse it."""
-    logged = logged_verdicts(store)
+    logged = {f["verdict_sha256"]: Verdict.model_validate(f["verdict"]) for _, f in first_verdicts(store).values()}
     missing = [v for v in verdicts if v not in logged]
     if missing or not verdicts:
-        raise PromotionRefused(f"cite logged verdicts only; not found: {missing}")
+        raise PromotionRefused(f"cite logged verdicts only, each study's first verdict; not found: {missing}")
     root = {scenario_key(s) for s in root_scenarios}
     passing = [logged[v] for v in verdicts if logged[v].kind == "integration" and logged[v].decision == "promote"
                and logged[v].product_revision == current_revision and set(logged[v].scenarios) == root]

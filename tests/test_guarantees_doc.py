@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "guarantees.md"
-RULES = range(1, 39)
+RULES = range(1, 44)
 STATUSES = {"code", "partial", "process", "missing"}
 COLUMNS = ["#", "Guarantee", "Status", "Where", "Test", "Gap"]
 REF = re.compile(r"`([^`]+)`")

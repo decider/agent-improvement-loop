@@ -2,7 +2,10 @@
 
     improveloop study run DESIGN.yaml --project MODULE --root runs/ [--campaign C --max-usd N --workers 4]
                           [--changed-from GIT_REF]   (parent_revision: CURRENT is filled from the product)
-    improveloop study verdict STUDY --root runs/
+    improveloop study verdict STUDY --root runs/   (the first logged verdict stands; later calls recheck it)
+    improveloop power (--study AA_STUDY --root runs/ | --pass-rate P | --discordance Q | --sd S)
+                      [--min-effect D ...] [--pairs N ...] [--cost-per-run USD]
+    improveloop calibrate AA_STUDY --root runs/ [--effects D ...] [--pairs N ...] [--min-effect D] [--seed 0]
     improveloop summary STUDY --root runs/
     improveloop review (--study STUDY | RUN_ID ...) --root runs/ --out DIR
     improveloop census register SPEC.yaml --root runs/
@@ -27,7 +30,9 @@ from .grading import write_review_packet
 from .levers import load_levers
 from .loop import as_dict, load_design_file, load_project, run_study
 from .store import Store
-from .study import CensusSpec, register_census, run_census, summarize_study, verdict
+from .study import (CensusSpec, calibrate_study, compute_verdict, explicit_variance, first_verdicts, power_report,
+                    rechecks, register_census, run_census, run_costs, summarize_study, variance_of, verdict)
+from .study.design import POWER, load_design
 
 
 def _print(args: argparse.Namespace, text: str, data: Any) -> None:
@@ -61,9 +66,58 @@ def cmd_study_run(args: argparse.Namespace) -> int:
 
 
 def cmd_study_verdict(args: argparse.Namespace) -> int:
-    v = verdict(Store(args.root), args.study)
+    store = Store(args.root)
+    had = args.study in first_verdicts(store)
+    v = verdict(store, args.study)
     text = f"{v.study_id}: {v.decision}" + (f" ({'; '.join(v.reasons)})" if v.reasons else "") + f"\npairs {v.counts}"
-    _print(args, text, v.model_dump(mode="json"))
+    check = rechecks(store, args.study)[-1] if had else None
+    if check is not None:
+        text += ("\nrecomputed: matches the first logged verdict" if check.matches else
+                 "\nMISMATCH: recomputing differs from the first logged verdict, which stands; fields: "
+                 + ", ".join(f"{k} (logged {d['official']!r}, now {d['recomputed']!r})" for k, d in check.mismatch.items()))
+    _print(args, text, {**v.model_dump(mode="json"),
+                        "recheck": check.model_dump(mode="json") if check is not None else None})
+    return 1 if check is not None and not check.matches else 0
+
+
+def cmd_power(args: argparse.Namespace) -> int:
+    costs = None
+    alpha, power = 0.05, POWER
+    if args.study:
+        store = Store(args.root)
+        first = first_verdicts(store).get(args.study)
+        raw = first[1]["verdict"] if first else compute_verdict(store, args.study).model_dump(mode="json")
+        design, _ = load_design(store, args.study)
+        alpha = round(1 - design.confidence, 12)
+        var = variance_of(raw)
+        if args.band is not None:
+            var = var.model_copy(update={"band": args.band})
+        costs = run_costs(store, args.study)
+    else:
+        try:
+            var = explicit_variance(pass_rate=args.pass_rate, discordance=args.discordance, sd=args.sd,
+                                    aa_pairs=args.aa_pairs, band=args.band or 0.0)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    pairs = args.pairs or ([var.pairs] if var.pairs else [])
+    report = power_report(var, min_effects=args.min_effect, pairs=pairs, alpha=alpha, power=power, costs=costs,
+                          cost_per_run_usd=args.cost_per_run)
+    _print(args, report.text(), report.model_dump(mode="json"))
+    return 0
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    kw: dict[str, Any] = {"effects": args.effects, "replays": args.replays, "bootstrap_samples": args.bootstrap_samples,
+                          "seed": args.seed}
+    if args.pairs:
+        kw["pair_counts"] = args.pairs
+    try:
+        result = calibrate_study(Store(args.root), args.study, band=args.band, min_effect=args.min_effect, **kw)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    _print(args, result.text(), {**result.model_dump(mode="json"), "false_promote_rate": result.false_promote_rate})
     return 0
 
 
@@ -133,10 +187,35 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--changed-from", metavar="GIT_REF",
                      help="refuse unless every file changed since GIT_REF (in the product source) is a lever")
     run.set_defaults(fn=cmd_study_run)
-    ver = study.add_parser("verdict", help="recompute and log the verdict for a study")
+    ver = study.add_parser("verdict", help="log the study's verdict, or recheck its first logged verdict")
     ver.add_argument("study")
     ver.add_argument("--root", default="runs")
     ver.set_defaults(fn=cmd_study_verdict)
+
+    pw = sub.add_parser("power", help="pairs needed, smallest detectable effect and cost, from an A/A or numbers")
+    pw.add_argument("--study", help="an A/A (or pilot) study whose logged verdict gives the per-pair spread")
+    pw.add_argument("--root", default="runs")
+    pw.add_argument("--pass-rate", type=float, help="baseline pass rate (arms independent: discordance 2p(1-p))")
+    pw.add_argument("--discordance", type=float, help="share of pairs whose arms differ")
+    pw.add_argument("--sd", type=float, help="standard deviation of the per-pair differences")
+    pw.add_argument("--aa-pairs", type=int, help="pairs behind --discordance or --sd (applies the discordance floor)")
+    pw.add_argument("--band", type=float, help="A/A noise band (default: the study's, else 0)")
+    pw.add_argument("--min-effect", type=float, nargs="+", default=[0.10, 0.15, 0.20])
+    pw.add_argument("--pairs", type=int, nargs="+", help="known pairs to report the smallest detectable effect for")
+    pw.add_argument("--cost-per-run", type=float, help="USD per run (default: the study's measured mean)")
+    pw.set_defaults(fn=cmd_power)
+
+    cal = sub.add_parser("calibrate", help="replay the decision rule on an A/A's pairs with injected effects (free)")
+    cal.add_argument("study")
+    cal.add_argument("--root", default="runs")
+    cal.add_argument("--effects", type=float, nargs="+", default=[0.0, 0.05, 0.10, 0.15, 0.20])
+    cal.add_argument("--pairs", type=int, nargs="+", help="known pairs per replay (default: around the power need)")
+    cal.add_argument("--min-effect", type=float, default=0.10)
+    cal.add_argument("--band", type=float, help="noise band (default: the one the A/A sets)")
+    cal.add_argument("--replays", type=int, default=400)
+    cal.add_argument("--bootstrap-samples", type=int, default=1000)
+    cal.add_argument("--seed", type=int, default=0)
+    cal.set_defaults(fn=cmd_calibrate)
 
     summ = sub.add_parser("summary", help="per-arm sample summary")
     summ.add_argument("study")

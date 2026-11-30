@@ -7,7 +7,7 @@ is a new study id.
 
 ```yaml
 study_id: <product>-<kind>-<short-name>       # new id for every changed design
-kind: ab                                      # aa | ab | integration
+kind: ab                                      # aa | ab | integration | pilot
 hypothesis: <what the change does and why, at least 10 characters>
 lever: <lever id from levers.yaml>            # omit for an A/A
 delta: {<config key of that lever>: <treatment value>}   # {} for an A/A
@@ -16,7 +16,7 @@ primary:
   check: product:reward                       # a grader result name
   denominator: known_pairs                    # or all_pairs
 disproved_if: <the result that would disprove it>
-min_effect: 0.0                               # a smaller mean paired gain is reject
+min_effect: 0.15                              # smallest gain worth finding; sizes the study (ab, integration)
 guardrails:
   - {metric: cost_per_pair, higher_is_better: false, max_regression: 0.0}   # required
   - {metric: <grader result name>, max_regression: 0.0}
@@ -31,7 +31,7 @@ parent_scenarios:                             # the root set; for a first study,
   - {id: <scenario id>, version: 1}
 routes:                                       # one per role the project requires
   - {role: agent, transport: scripted, model: scripted/oracle}
-limits: {max_steps: 60}                       # add max_cost_usd for any paid route
+limits: {max_steps: 60}                       # add max_cost_usd for any paid route (`improveloop power` suggests one)
 ```
 
 ## Record beside the design
@@ -45,6 +45,8 @@ card, and log them with the design hash:
 - Run order: interleaved or randomised, with the shuffle seed.
 - A/A plan. Tolerance is not a field: an A/A fails when its interval excludes
   zero, and a clean A/A sets the noise band (see the reference).
+- Power: the `improveloop power` output for this `min_effect` (pairs needed,
+  per-pair sd, band, estimated cost), and the planned pairs that meet it.
 - Expansion rule: condition, pairs added to both arms, ceiling.
 - Held-out scenarios, runs per candidate, and when they run.
 - Graders: evaluator version, judge models and families, product agent families.

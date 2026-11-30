@@ -15,11 +15,12 @@ import yaml
 
 from .boundary import Product, RunRequest
 from .execute import run_workers
-from .grading import Grader, grade_runs, validate
+from .grading import Grader, evaluator_version, grade_runs, grader_version, validate
 from .queue import ZERO, Amounts, Queue, QueueError, UnboundedCost, is_paid, worst_case
 from .queue.budget import fits
 from .store import Store
 from .study import StudyDesign, guardrail_problems, plan, summarize_study, verdict
+from .study.power import PowerCheck, check_power
 from .study.summary import SampleSummary
 from .study.verdict import Verdict
 
@@ -109,11 +110,14 @@ class StudyResult:
     ran: int = 0
     verdict: Verdict | None = None
     summaries: dict[str, SampleSummary] = field(default_factory=dict)
+    power: PowerCheck | None = None
 
     def text(self) -> str:
         if self.problems:
             return "Refused before any run:\n" + "\n".join(f"- {p}" for p in self.problems)
         lines = [f"Study {self.study_id}: {self.ran} runs executed."]
+        if self.power is not None and self.power.required_pairs is not None:
+            lines.append(self.power.text())
         if self.verdict is not None:
             v = self.verdict
             lines.append(f"Decision: {v.decision}" + (f" ({'; '.join(v.reasons)})" if v.reasons else ""))
@@ -161,6 +165,11 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
 
     ``changed_paths`` (the candidate's changed files, relative to the product's
     source directory) are checked against the levers file before any run.
+
+    An ``ab`` or ``integration`` design must pass the power check (``study.power.check_power``):
+    a matching A/A logged before it, and enough planned known pairs to detect ``min_effect`` at
+    alpha 0.05 two-sided and power 0.80. There is no way to skip it; a ``pilot`` design is
+    exempt and its verdict is capped at preliminary.
     """
     store = Store(root)
     if design.parent_revision == CURRENT:
@@ -181,6 +190,9 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
     if not result.problems:
         todo = [r for r in requests if not store.has_record(r.run_id)]
         result.problems += budget_problems(queue, campaign, todo, max_usd=max_usd, max_calls=max_calls)
+        result.power = check_power(store, design, grader_version=grader_version(project.graders),
+                                   evaluator_version=evaluator_version(project.graders, design.scenarios))
+        result.problems += list(result.power.problems)
     if result.problems:
         return result
 
@@ -216,4 +228,5 @@ def as_dict(result: StudyResult) -> dict[str, Any]:
         "ran": result.ran,
         "verdict": result.verdict.model_dump(mode="json") if result.verdict else None,
         "summaries": {k: v.model_dump(mode="json") for k, v in result.summaries.items()},
+        "power": result.power.model_dump(mode="json") if result.power else None,
     }

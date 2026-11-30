@@ -1,0 +1,337 @@
+"""Statistical power: how many matched pairs a comparison needs, from a logged A/A.
+
+Every ``ab`` and ``integration`` design declares ``min_effect``, the smallest gain worth
+finding. Before any spend ``improveloop.loop.run_study`` calls ``check_power``: it reads the
+matching logged A/A (``baseline.find_baseline``), takes the per-pair difference spread from
+it and computes the known pairs needed at ``ALPHA`` two-sided and ``POWER``, with a normal
+approximation for paired differences::
+
+    n = ((z_{1-alpha/2} + z_power) * s / d) ** 2
+
+``s`` is the A/A's measured standard deviation of per-pair differences, but never below a
+floor from its discordance: the square root of an 80% one-sided upper confidence bound
+(Wilson) on the share of discordant pairs. A quiet A/A cannot make ``s`` near zero, and a
+small one plans with the spread it may really have (sizing from an upper confidence limit of
+a pilot's spread, as in Browne 1995, keeps the planned power more often than the point
+estimate does). The verdict also needs the mean difference to clear
+the A/A noise band ``b``; when ``b > 0`` the pairs needed are at least
+``(z_power * s / (d - b)) ** 2``, and when ``d <= b`` no number of pairs is enough.
+
+A design with fewer expected known pairs than needed, or with no matching A/A, is refused.
+Nothing turns this off. A design may only make it stricter (``confidence`` above
+``1 - ALPHA``, ``power`` above ``POWER``). A ``pilot`` design is exempt: its verdict is capped
+at preliminary.
+"""
+
+from __future__ import annotations
+
+import math
+import statistics
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from ..store import Store
+from .baseline import find_baseline, registered_at
+from .design import ALPHA, POWER, StudyDesign
+from .evidence import load_runs, run_cost, scenario_key
+
+COST_HEADROOM = 3.0  # suggested per-run max_cost_usd: this times the A/A's 95th percentile run cost
+ASSUMED_SD = 0.5  # per-pair difference spread assumed only to size a first A/A, before any data
+FLOOR_CONFIDENCE = 0.80  # one-sided upper bound on the A/A's discordance that floors the spread
+POWERED_KINDS = ("ab", "integration")
+
+
+def z_values(alpha: float = ALPHA, power: float = POWER) -> tuple[float, float]:
+    nd = statistics.NormalDist()
+    return nd.inv_cdf(1 - alpha / 2), nd.inv_cdf(power)
+
+
+def sd_floor(discordant: int, pairs: int, confidence: float = FLOOR_CONFIDENCE) -> float:
+    """The least per-pair spread an A/A can claim: the square root of a one-sided upper confidence
+    bound (Wilson, ``FLOOR_CONFIDENCE``) on its discordance rate. Differences are -1, 0 or +1 with
+    mean near zero, so their variance is about the discordance rate; planning with an upper bound
+    keeps a small or quiet A/A from promising more power than it can give. No pairs: 1, the most."""
+    if pairs <= 0:
+        return 1.0
+    z, p = statistics.NormalDist().inv_cdf(confidence), discordant / pairs
+    upper = (p + z * z / (2 * pairs) + z * math.sqrt(p * (1 - p) / pairs + z * z / (4 * pairs * pairs))) / (
+        1 + z * z / pairs)
+    return math.sqrt(min(1.0, upper))
+
+
+def pairs_needed(sd: float, min_effect: float, *, band: float = 0.0, alpha: float = ALPHA,
+                 power: float = POWER) -> int | None:
+    """Known pairs needed to detect ``min_effect``; None when no number is enough (d <= band or d <= 0)."""
+    if min_effect <= 0 or min_effect <= band:
+        return None
+    za, zp = z_values(alpha, power)
+    n = ((za + zp) * sd / min_effect) ** 2
+    if band > 0:
+        n = max(n, (zp * sd / (min_effect - band)) ** 2)
+    return max(2, math.ceil(n - 1e-9))
+
+
+def detectable_effect(sd: float, pairs: int, *, band: float = 0.0, alpha: float = ALPHA,
+                      power: float = POWER) -> float:
+    """The smallest effect ``pairs`` known pairs detect with the given power."""
+    za, zp = z_values(alpha, power)
+    root = math.sqrt(max(pairs, 1))
+    return max((za + zp) * sd / root, band + zp * sd / root)
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Variance(_Model):
+    """Per-pair difference spread, from a logged verdict (an A/A, or a pilot) or explicit numbers."""
+
+    source: str | None
+    pairs: int  # pairs in the denominator
+    discordant: int  # pairs whose arms differ
+    mean: float
+    sd_measured: float
+    sd_floor: float
+    sd: float  # max(sd_measured, sd_floor): the value the power check uses
+    known_share: float  # pairs in the denominator / pairs that ran (pending excluded)
+    band: float  # the noise band this A/A sets (0 for a pilot or an unsettled A/A)
+
+
+def variance(*, pairs: int, discordant: int, mean: float = 0.0, sd_measured: float | None = None,
+             known_share: float = 1.0, band: float = 0.0, source: str | None = None) -> Variance:
+    if sd_measured is None:  # differences of -1, 0 or +1: their squares sum to the discordant count
+        sd_measured = math.sqrt(max(0.0, (discordant - pairs * mean ** 2) / (pairs - 1))) if pairs > 1 else 0.0
+    floor = sd_floor(discordant, pairs)
+    return Variance(source=source, pairs=pairs, discordant=discordant, mean=mean, sd_measured=sd_measured,
+                    sd_floor=floor, sd=max(sd_measured, floor), known_share=known_share, band=band)
+
+
+def variance_of(v: dict[str, Any]) -> Variance:
+    """Variance from a logged verdict (raw dict). Older verdicts without ``discordant`` are read from
+    their pair counts, which only works for the ``known_pairs`` denominator."""
+    from .baseline import aa_band
+
+    counts = v["counts"]
+    discordant, sd = v.get("discordant"), v.get("diff_sd")
+    if discordant is None:
+        if v.get("denominator") != "known_pairs":
+            raise ValueError(f"verdict of {v['study_id']} has no discordant count; recompute it with this version")
+        discordant = counts.get("recovered", 0) + counts.get("regressed", 0)
+    ran = sum(counts.values()) - counts.get("pending", 0)
+    return variance(pairs=v["n"], discordant=discordant, mean=v.get("mean_diff") or 0.0, sd_measured=sd,
+                    known_share=(v["n"] / ran) if ran else 0.0, band=aa_band(v), source=v["study_id"])
+
+
+class CostStats(_Model):
+    """Measured cost per run of a study's records. Unknown costs are counted, never zero."""
+
+    study_id: str
+    runs: int
+    known: int
+    unknown: int
+    mean_usd: float | None
+    p95_usd: float | None
+    suggested_max_cost_usd: float | None  # COST_HEADROOM x p95
+
+
+def run_costs(store: Store, study_id: str) -> CostStats:
+    ids = list(dict.fromkeys(e.run_id for e in store.index(study_id)))
+    records = load_runs(store, ids, purpose=f"power {study_id}")
+    costs = sorted(c for r in records.values() if (c := run_cost(r)) is not None)
+    p95 = costs[max(0, math.ceil(0.95 * len(costs)) - 1)] if costs else None
+    return CostStats(study_id=study_id, runs=len(ids), known=len(costs), unknown=len(ids) - len(costs),
+                     mean_usd=statistics.fmean(costs) if costs else None, p95_usd=p95,
+                     suggested_max_cost_usd=None if p95 is None else round(COST_HEADROOM * p95, 6))
+
+
+class PowerCheck(_Model):
+    """The power check of one design, before any spend."""
+
+    study_id: str
+    kind: str
+    min_effect: float
+    alpha: float
+    power: float
+    planned_pairs: int
+    baseline: str | None = None  # the A/A study id
+    sd: float | None = None
+    band: float | None = None
+    required_pairs: int | None = None
+    expected_known_pairs: int | None = None
+    cost_per_run_usd: float | None = None
+    estimated_cost_usd: float | None = None  # runs needed for required_pairs x cost per run
+    suggested_max_cost_usd: float | None = None
+    problems: tuple[str, ...] = ()
+
+    def text(self) -> str:
+        if self.kind not in POWERED_KINDS:
+            return f"Power: not checked for a {self.kind} design."
+        if self.required_pairs is None:
+            return "Power: " + ("; ".join(self.problems) or "not computed")
+        cost = "unknown" if self.estimated_cost_usd is None else f"about ${self.estimated_cost_usd:.2f}"
+        return (f"Power: min_effect {self.min_effect:g} needs {self.required_pairs} known pairs (A/A {self.baseline}, "
+                f"sd {self.sd:.3f}, band {self.band:.3f}); the design plans {self.planned_pairs}, about "
+                f"{self.expected_known_pairs} known. Cost at the required size: {cost}.")
+
+
+def alpha_of(design: StudyDesign) -> float:
+    return round(1 - design.confidence, 12)
+
+
+def planned_pairs(design: StudyDesign) -> int:
+    return len(design.scenarios) * len(design.seeds) * design.replicates
+
+
+def aa_size_hint(min_effect: float, alpha: float = ALPHA) -> int:
+    """A/A pairs for a noise band near min_effect / 2, if the per-pair sd is ASSUMED_SD."""
+    za, _ = z_values(alpha)
+    return math.ceil((za * ASSUMED_SD / (min_effect / 2)) ** 2) if min_effect > 0 else 0
+
+
+def check_power(store: Store, design: StudyDesign, *, grader_version: str | None,
+                evaluator_version: str | None) -> PowerCheck:
+    """Refusal reasons for an underpowered design, with the numbers behind them.
+
+    Only ``ab`` and ``integration`` designs are checked. The matching A/A is the one a verdict
+    would use (``baseline.find_baseline``), counting only A/As logged before this design's
+    registration.
+    """
+    alpha, n_planned = alpha_of(design), planned_pairs(design)
+    base = dict(study_id=design.study_id, kind=design.kind, min_effect=design.min_effect, alpha=alpha,
+                power=design.power, planned_pairs=n_planned)
+    if design.kind not in POWERED_KINDS:
+        return PowerCheck(**base)
+    keys = [scenario_key(s) for s in design.scenarios]
+    found = find_baseline(store, revision=design.parent_revision, check=design.primary.check, scenarios=keys,
+                          evaluator_version=evaluator_version, grader_version=grader_version,
+                          before=registered_at(store, design.study_id))
+    problems: list[str] = []
+    if found.blocking:
+        problems.append(f"A/A {', '.join(found.blocking)} has an interval excluding zero on these scenarios; "
+                        "fix setup or grading before an A/B")
+    aa = found.aa
+    if aa is None:
+        problems.append(
+            f"no matching A/A: first run a `kind: aa` design on product revision {design.parent_revision}, with the "
+            f"same graders and primary check {design.primary.check}, over these {len(keys)} scenarios or a superset. "
+            f"Then `improveloop power --study AA_STUDY --min-effect {design.min_effect:g}` gives the pairs needed and "
+            f"their cost (unknown until the A/A has run). If the per-pair sd is near {ASSUMED_SD}, an A/A of about "
+            f"{aa_size_hint(design.min_effect, alpha)} pairs keeps its noise band near min_effect / 2")
+        return PowerCheck(**base, problems=tuple(problems))
+    var = variance_of(aa)
+    required = pairs_needed(var.sd, design.min_effect, band=var.band, alpha=alpha, power=design.power)
+    costs = run_costs(store, aa["study_id"])
+    expected = math.floor(n_planned * var.known_share + 1e-9)
+    estimated = None
+    if required is not None and costs.mean_usd is not None and var.known_share > 0:
+        estimated = round(2 * math.ceil(required / var.known_share) * costs.mean_usd, 4)
+    info = dict(baseline=aa["study_id"], sd=var.sd, band=var.band, required_pairs=required,
+                expected_known_pairs=expected, cost_per_run_usd=costs.mean_usd, estimated_cost_usd=estimated,
+                suggested_max_cost_usd=costs.suggested_max_cost_usd)
+    where = (f"alpha {alpha:g} two-sided, power {design.power:g}, per-pair sd {var.sd:.3f} from A/A "
+             f"{aa['study_id']} ({var.discordant}/{var.pairs} pairs discordant), noise band {var.band:.3f}")
+    if required is None:
+        problems.append(
+            f"min_effect {design.min_effect:g} does not exceed the noise band {var.band:.3f} of A/A {aa['study_id']}: "
+            f"no number of pairs can promote it. Raise min_effect, or run a larger A/A on these scenarios: at sd "
+            f"{var.sd:.2f}, about {math.ceil((z_values(alpha)[0] * var.sd / (design.min_effect / 2)) ** 2)} pairs "
+            f"keep its band near min_effect / 2")
+    elif expected < required:
+        per = len(design.scenarios) * design.replicates
+        seeds = math.ceil(required / max(var.known_share, 1e-9) / per)
+        cost = "unknown" if estimated is None else f"about ${estimated:.2f} ({costs.mean_usd:.4f} USD per run measured)"
+        problems.append(
+            f"underpowered: min_effect {design.min_effect:g} needs {required} known pairs ({where}); the design plans "
+            f"{n_planned} pairs, about {expected} known. Plan at least {math.ceil(required / max(var.known_share, 1e-9))} "
+            f"pairs, for example {seeds} seeds on these {len(design.scenarios)} scenarios. Estimated cost: {cost}"
+            + ("" if costs.suggested_max_cost_usd is None else
+               f"; suggested limits.max_cost_usd {costs.suggested_max_cost_usd:g}"))
+    return PowerCheck(**base, **info, problems=tuple(problems))
+
+
+def explicit_variance(*, pass_rate: float | None = None, discordance: float | None = None,
+                      sd: float | None = None, aa_pairs: int | None = None, band: float = 0.0) -> Variance:
+    """Variance from explicit numbers: an sd, else a discordance rate, else a baseline pass rate
+    (arms independent, discordance 2p(1-p)). With ``aa_pairs``, the discordance floor applies."""
+    if sd is None and discordance is None:
+        if pass_rate is None:
+            raise ValueError("give sd, discordance or a baseline pass rate")
+        discordance = 2 * pass_rate * (1 - pass_rate)
+    if aa_pairs:
+        k = round((discordance if discordance is not None else (sd or 0.0) ** 2) * aa_pairs)
+        return variance(pairs=aa_pairs, discordant=k, sd_measured=sd if sd is not None else math.sqrt(discordance or 0),
+                        band=band, source="explicit")
+    s = sd if sd is not None else math.sqrt(discordance or 0.0)
+    return Variance(source="explicit", pairs=0, discordant=0, mean=0.0, sd_measured=s, sd_floor=0.0, sd=s,
+                    known_share=1.0, band=band)
+
+
+class PowerRow(_Model):
+    min_effect: float
+    required_pairs: int | None  # with this A/A's noise band
+    runs: int | None
+    estimated_cost_usd: float | None
+    pairs_without_band: int | None  # the variance formula alone, as if the band were 0 (a much larger A/A)
+    cost_without_band_usd: float | None
+
+
+class PowerReport(_Model):
+    variance: Variance
+    alpha: float
+    power: float
+    rows: tuple[PowerRow, ...]
+    detectable: dict[str, float]  # pairs -> smallest detectable effect
+    costs: CostStats | None = None
+    cost_per_run_usd: float | None = None
+
+    def text(self) -> str:
+        v = self.variance
+        lines = [f"Per-pair sd {v.sd:.3f} (measured {v.sd_measured:.3f}, discordance floor {v.sd_floor:.3f}; "
+                 f"{v.discordant}/{v.pairs} pairs discordant) from {v.source}; noise band {v.band:.3f}; "
+                 f"alpha {self.alpha:g} two-sided, power {self.power:g}."]
+        def usd(x: float | None) -> str:
+            return "cost unknown" if x is None else f"about ${x:.2f}"
+
+        for r in self.rows:
+            alone = ("" if v.band == 0 or r.pairs_without_band is None else
+                     f" (variance alone, band 0: {r.pairs_without_band} pairs, {usd(r.cost_without_band_usd)})")
+            if r.required_pairs is None:
+                lines.append(f"  min_effect {r.min_effect:g}: not detectable with this A/A's band{alone}")
+                continue
+            lines.append(f"  min_effect {r.min_effect:g}: {r.required_pairs} known pairs, {r.runs} runs, "
+                         f"{usd(r.estimated_cost_usd)}{alone}")
+        for pairs, d in self.detectable.items():
+            lines.append(f"  {pairs} known pairs detect an effect of {d:.3f} or more")
+        if self.costs is not None:
+            c = self.costs
+            if c.mean_usd is None or c.p95_usd is None:
+                lines.append(f"Measured cost per run: unknown ({c.unknown} runs with unknown cost).")
+            else:
+                lines.append(f"Measured cost per run: mean {c.mean_usd:.4f}, 95th percentile {c.p95_usd:.4f} USD "
+                             f"({c.known} known, {c.unknown} unknown). Suggested limits.max_cost_usd: "
+                             f"{c.suggested_max_cost_usd:.4f} ({COST_HEADROOM:g} x the 95th percentile).")
+        return "\n".join(lines)
+
+
+def power_report(var: Variance, *, min_effects: Sequence[float], pairs: Sequence[int] = (), alpha: float = ALPHA,
+                 power: float = POWER, costs: CostStats | None = None,
+                 cost_per_run_usd: float | None = None) -> PowerReport:
+    per_run = cost_per_run_usd if cost_per_run_usd is not None else (costs.mean_usd if costs else None)
+    share = var.known_share or 1.0
+    rows = []
+    def cost(n: int | None) -> tuple[int | None, float | None]:
+        runs = None if n is None else 2 * math.ceil(n / share)
+        return runs, None if runs is None or per_run is None else round(runs * per_run, 4)
+
+    for d in min_effects:
+        n = pairs_needed(var.sd, d, band=var.band, alpha=alpha, power=power)
+        alone = pairs_needed(var.sd, d, alpha=alpha, power=power)
+        runs, usd = cost(n)
+        rows.append(PowerRow(min_effect=d, required_pairs=n, runs=runs, estimated_cost_usd=usd,
+                             pairs_without_band=alone, cost_without_band_usd=cost(alone)[1]))
+    detectable = {str(n): round(detectable_effect(var.sd, n, band=var.band, alpha=alpha, power=power), 4)
+                  for n in pairs}
+    return PowerReport(variance=var, alpha=alpha, power=power, rows=tuple(rows), detectable=detectable, costs=costs,
+                       cost_per_run_usd=per_run)

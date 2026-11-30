@@ -3,7 +3,7 @@ import pytest
 from improveloop.checks import CheckResult
 from improveloop.grading import (
     Grader, GraderError, InvariantGrader, OutcomeGrader, ProductCheckGrader, Violation,
-    evaluator_version, grade_runs, make_result,
+    evaluator_version, grade_runs, grader_version, make_result, register_evaluator,
 )
 from improveloop.records import Event, ProductCheck, ScenarioRef, StopReason, snapshot
 from improveloop.store import Store
@@ -92,6 +92,22 @@ def test_evaluator_version_changes_with_each_input():
         evaluator_version([booked, refunds], [s1], judge_models=["gpt-x"]),              # judge model
     ]
     assert base not in variants and len(set(variants)) == len(variants)
+
+
+def test_grader_version_ignores_the_scenario_list_but_not_the_graders(tmp_path):
+    s1, s2 = ScenarioRef(id="s1", version=1), ScenarioRef(id="s2", version=1)
+    base = grader_version([booked, refunds])
+    assert evaluator_version([booked, refunds], [s1]) != evaluator_version([booked, refunds], [s1, s2])
+    assert base == evaluator_version([booked, refunds], [])
+    assert base != grader_version([booked])  # grader set
+    assert base != grader_version([OutcomeGrader("booked", lambda s: s.get("paid")), refunds])  # source
+    assert base != grader_version([booked, refunds], judge_models=["gpt-x"])  # judge model
+    store = Store(tmp_path)
+    version = register_evaluator(store, [booked, refunds], [s2, s1])
+    register_evaluator(store, [booked, refunds], [s1, s2])  # the same version is registered once
+    logged = [f for f in store.findings() if f["kind"] == "evaluator_registered"]
+    assert logged == [{"kind": "evaluator_registered", "evaluator_version": version, "grader_version": base,
+                       "scenarios": ["s1@v1", "s2@v1"]}]
 
 
 def test_evaluator_version_tracks_thresholds_in_closures():

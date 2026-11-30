@@ -18,9 +18,13 @@ The demo runs the whole loop on the example airline desk with a scripted desk an
 | A/B | weak prompt → real fix | `promote` (4 cancellation tasks recovered, none regressed) |
 | A/B | weak prompt → placebo (friendlier tone, same routing) | `no_effect` |
 
-It prints each verdict and per-arm summary, and writes a review packet to `runs/demo/review/`.
+It prints each verdict and per-arm summary, and writes a review packet to `runs/demo/review/`. The A/Bs pass the power check because their `min_effect: 0.25` needs 7 known pairs of the 12: the A/A has no discordant pair, so its spread is the discordance floor (0.236 for 12 pairs).
 
 **With real models** (paid, 29 November 2026): on the desk with a seeded roster bug, the A/A gave `no_effect`, the real fix gave `promote` (+0.19 mean paired difference, interval +0.06 to +0.32, 10 recovered and 1 regressed over 48 pairs) and the placebo gave `no_effect`. About 4.5 USD per 96-run study. Results, what went wrong on the way and the designs: `docs/acceptance.md` and `examples/airline_desk/README.md`.
+
+## Every comparison is power-checked
+
+An A/B or integration study declares `min_effect`, the smallest gain worth finding. Before any spend, `improveloop study run` reads the matching A/A, computes the known pairs needed to detect that gain (alpha 0.05 two-sided, power 0.80) and refuses a study too small to succeed, giving the pairs and cost it needs. No flag turns this off; a `pilot` may be underpowered but never decides. `improveloop power` and `improveloop calibrate` size and check studies for free. Details: `docs/study-design.md` (Power).
 
 ## How it fits together
 
@@ -58,7 +62,7 @@ make test
 
 ## What the loop guarantees
 
-`docs/guarantees.md` lists 38 guarantees (unknown is never zero, a judge never grades its own model family, A/A before A/B, pre-registration, held-out tracking and so on), each with the code and the test that enforce it, or the skill that covers it when only a person can.
+`docs/guarantees.md` lists 43 guarantees (unknown is never zero, a judge never grades its own model family, A/A before A/B, power checks, pre-registration, held-out tracking and so on), each with the code and the test that enforce it, or the skill that covers it when only a person can.
 
 ## Credits
 

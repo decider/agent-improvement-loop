@@ -19,18 +19,23 @@ Read the design first, then the results. Choose exactly one decision:
 | Decision | When |
 |---|---|
 | **inconclusive** | Setup was invalid, arms were not matched, the treatment did not reach the arms (`treatment_not_exposed`), the design changed after registration, a guardrail is unknown, or an A/A on the same scope failed. No behavioural claim; fix and register a new study |
-| **preliminary** | Fewer known pairs than the sample floor. "Preliminary, not a result": add matched pairs to both arms under the same design, or stop |
+| **preliminary** | Fewer known pairs than the sample floor or than the power check needs, `min_effect` inside the A/A band, or a `pilot` (always capped here). "Preliminary, not a result": register a new, larger study, or stop |
 | **no_effect** | The interval includes zero, or the mean difference is inside the A/A noise band |
-| **reject** | A guardrail failed, the mean difference is below zero, or it is below the minimum useful effect |
-| **promote** | The mean difference beats the noise band and the minimum useful effect, the interval excludes zero, and every guardrail holds. Goes on to integration and held-out |
+| **reject** | A guardrail failed, the mean difference is below zero, or the whole interval lies below `min_effect` |
+| **promote** | The mean difference beats the noise band, the interval excludes zero and reaches `min_effect`, and every guardrail holds. Goes on to integration and held-out |
 
 The first rule that applies wins, in this order. `improveloop.study.verdict`
 computes it; never pick a decision by hand.
 
 Report the paired table (recovered, regressed, unchanged, unknown), both
-denominators, censored counts per arm, guardrails and cost (known total plus
-count of unknowns). Detail: [decision rules](references/decision-rules.md).
-Recompute it any time with `improveloop study verdict STUDY --root runs/`.
+denominators, censored counts per arm, guardrails, cost (known total plus
+count of unknowns) and power (`pairs_required`, its A/A). Detail:
+[decision rules](references/decision-rules.md).
+
+**The first verdict stands.** The first verdict logged for a study is its
+verdict. `improveloop study verdict STUDY --root runs/` rechecks it: a
+different result prints `MISMATCH` and exits 1. Report a mismatch; never
+replace the verdict or cite a later one. Only first verdicts can be promoted.
 
 ## 2. Check staleness
 

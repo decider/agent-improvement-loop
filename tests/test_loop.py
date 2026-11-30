@@ -15,16 +15,23 @@ from improveloop.study import StudyDesign
 from toy_project import SCENARIOS, project
 
 
-def design(study_id, kind="ab", delta=None, lever="instructions.triage", floor=8):
+def design(study_id, kind="ab", delta=None, lever="instructions.triage", floor=8, min_effect=0.3):
     return StudyDesign(
         study_id=study_id, kind=kind, hypothesis="The fixed triage prompt routes refunds correctly.",
         lever=None if kind == "aa" else lever, delta={} if kind == "aa" else (delta or {"prompt.variant": "fixed"}),
         base_config={"prompt.variant": "weak"}, primary={"check": "product:resolved"},
-        disproved_if="No gain on refund cases.", guardrails=({"metric": "cost_per_pair", "max_regression": 0.0},),
+        disproved_if="No gain on refund cases.", min_effect=min_effect, guardrails=({"metric": "cost_per_pair", "max_regression": 0.0},),
         sample_floor=floor, stop_rule="All planned pairs run.", scenarios=tuple(SCENARIOS),
         parent_revision="toy-rev-1", parent_scenarios=tuple(SCENARIOS),
         routes=({"role": "product.agent", "transport": "scripted", "model": "scripted-desk"},),
     )
+
+
+def aa_first(root, p=None):
+    """The free A/A every toy A/B needs before the power check lets it run."""
+    r = run_study(p or project(), design("aa-first", kind="aa"), root=root)
+    assert r.problems == [] and r.verdict.decision == "no_effect", r.text()
+    return r
 
 
 def test_real_fix_promotes_and_placebo_does_not(tmp_path):
@@ -60,6 +67,7 @@ def test_refused_when_parent_revision_is_stale(tmp_path):
 
 def test_rerun_does_not_rerun_finished_runs(tmp_path):
     p = project()
+    aa_first(tmp_path, p)
     first = run_study(p, design("fix-2"), root=tmp_path)
     again = run_study(p, design("fix-2"), root=tmp_path)
     assert first.ran == 20 and again.ran == 0
@@ -101,6 +109,7 @@ def test_paid_route_without_a_usd_ceiling_is_refused(tmp_path, capsys):
     path.write_text(yaml.safe_dump(paid("p2").model_dump(mode="json")))
     args = ["study", "run", str(path), "--project", "toy_project", "--root", str(tmp_path / "cli")]
     assert main(args) == 1 and "no USD ceiling" in capsys.readouterr().out
+    aa_first(tmp_path / "cli")
     assert main(args + ["--campaign", "capped", "--max-usd", "5"]) == 0  # 20 runs x 0.1 fit in 5
 
 
@@ -114,12 +123,14 @@ def test_study_whose_summed_worst_case_exceeds_the_ceiling_is_refused(tmp_path):
     assert queue.claim(current_worker()) is not None  # 1.0 now reserved, 1.5 left
     r = run_study(project(), paid("p2"), root=tmp_path, campaign="c")
     assert any("exceeds what is left" in p for p in r.problems) and r.ran == 0
+    aa_first(tmp_path)
     assert run_study(project(), paid("p3"), root=tmp_path, max_usd=2.0, campaign="fits").ran == 20
 
 
 def test_changed_protected_path_is_refused_before_any_run(tmp_path):
     r = run_study(project(), design("chg"), root=tmp_path, changed_paths=["graders/x.py", "notes.md"])
     assert r.problems == ["protected: graders/x.py", "not a lever: notes.md"] and r.ran == 0
+    aa_first(tmp_path)
     assert run_study(project(), design("chg2"), root=tmp_path, changed_paths=[]).problems == []
 
 
@@ -147,6 +158,10 @@ def test_cli_changed_from_reads_git_diff_in_the_source_dir(tmp_path, capsys):
     args = ["study", "run", str(path), "--project", "gitproj", "--project-path", str(tmp_path),
             "--root", str(tmp_path / "runs"), "--changed-from", "HEAD"]
     try:
+        aa = tmp_path / "aa.yaml"
+        aa.write_text(yaml.safe_dump(design("git-aa", kind="aa").model_dump(mode="json")))
+        assert main(["study", "run", str(aa), "--project", "gitproj", "--project-path", str(tmp_path),
+                     "--root", str(tmp_path / "runs")]) == 0
         assert main(args) == 0  # nothing changed
         capsys.readouterr()
         (repo / "graders" / "x.py").write_text("A = 2\n")
@@ -233,3 +248,29 @@ def test_split_that_differs_from_the_product_is_refused_before_spend(tmp_path):
     r = run_study(split_project(), design("split-1", kind="aa"), root=tmp_path)  # lists case-9 as dev
     assert any("case-9" in p and "heldout" in p for p in r.problems), r.problems
     assert r.ran == 0 and not Store(tmp_path).findings()
+
+
+def test_cli_study_verdict_rechecks_and_reports_a_mismatch(tmp_path, capsys):
+    from improveloop.study import plan
+    root = tmp_path / "runs"
+    aa_first(root)
+    store = Store(root)
+    plan(store, design("early"))
+    assert main(["study", "verdict", "early", "--root", str(root)]) == 0  # logged now, every pair pending
+    assert "inconclusive" in capsys.readouterr().out
+    assert main(["study", "verdict", "early", "--root", str(root)]) == 0
+    assert "recomputed: matches" in capsys.readouterr().out
+    r = run_study(project(), design("early"), root=root)  # the runs arrive after the verdict was logged
+    assert r.verdict.decision == "inconclusive"  # the first verdict stands
+    assert main(["study", "verdict", "early", "--root", str(root)]) == 1
+    assert "MISMATCH" in capsys.readouterr().out
+
+
+def test_every_example_design_validates():
+    root = Path(__file__).resolve().parents[1]
+    paths = sorted((root / "examples").rglob("*.yaml")) + sorted((root / "products").glob("*/studies/*.yaml"))
+    designs = [p for p in paths if "study_id" in p.read_text()]
+    assert designs
+    for path in designs:
+        d = load_design_file(path)
+        assert d.kind in ("aa", "pilot") or d.min_effect > 0, path

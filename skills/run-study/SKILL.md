@@ -18,14 +18,21 @@ cost known or marked unknown. A short completion report goes to
 - Budget: remaining allowance, minus pending reservations, minus a reserve for
   unknown costs, covers the design's total. If not, stop and ask the person;
   never shrink the sample to fit.
+- Power: `improveloop study run` refuses an `ab` or `integration` design with no
+  matching A/A or too few planned pairs, and says which A/A to run or how many
+  pairs it needs and their cost. Fix the design (a new study id); never weaken
+  `min_effect` after seeing the refusal just to get it through.
 - Routes per role come from `improveloop.models` and are identical in both arms.
 
 ## 2. Run the A/A check first
 
-Submit the A/A pairs and grade them. If the A/A interval excludes zero
-(reason `aa_interval_excludes_zero`; there is no separate tolerance field),
-stop: the study is invalid until grading or setup is fixed. Do not run A/B on a
-pipeline that fails A/A. A clean A/A sets the noise band for later A/Bs.
+Submit the A/A pairs, grade them and log the A/A verdict before registering
+the A/B: A/A evidence counts only if its verdict was logged first. If the A/A
+interval excludes zero (reason `aa_interval_excludes_zero`; there is no
+separate tolerance field), stop: the study is invalid until grading or setup is
+fixed. Do not run A/B on a pipeline that fails A/A. A clean A/A sets the noise
+band and the per-pair spread for later A/Bs; size the A/B with
+`improveloop power --study AA`.
 
 ## 3. Submit all arms together
 
@@ -57,7 +64,8 @@ pipeline that fails A/A. A clean A/A sets the noise band for later A/Bs.
   count of unknown costs. For the budget, treat unknown cost as reserved, never
   as zero.
 - **No peeking.** Stop only by the declared stopping rule. Never buy replacement
-  runs to undo a disappointing result.
+  runs to undo a disappointing result. Do not run `improveloop study verdict`
+  before every run has finished: the first logged verdict is the study's verdict.
 
 More: [queue operations](references/queue-operations.md).
 

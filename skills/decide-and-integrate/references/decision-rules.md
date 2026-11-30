@@ -16,15 +16,25 @@ not by what looks interesting now.
 1. **inconclusive.** Invalid setup, unmatched arms, the treatment did not reach
    the arms, the design changed after registration, an unknown guardrail, or a
    failed A/A on the same scope. Fix the cause and register a new study.
-2. **preliminary.** Fewer known pairs than the floor. Add matched pairs to both
-   arms under the same design, or stop and log it.
+2. **preliminary.** Fewer known pairs than the floor, or than the power check
+   needs from the matching A/A (`pairs_required`), `min_effect` inside the A/A
+   noise band, or any `pilot`. Register a new, larger study, or stop and log it.
 3. **no_effect.** The interval includes zero, or the mean is inside the A/A
    noise band.
 4. **reject.** A guardrail failed (a hard invariant breach always counts), the
-   mean is below zero, or below the minimum useful effect.
+   mean is below zero, or the whole interval lies below `min_effect` (the data
+   rule out a gain worth having).
 5. **promote.** Otherwise: a real, useful gain with every guardrail holding.
    Promotion still needs the integration test on current main, held-out
    confirmation and a person's approval.
+
+## Integrity
+
+- Only an A/A whose verdict was logged before the A/B was registered backs it.
+- The first logged verdict is the verdict; a recheck that differs is a mismatch
+  to report, never a replacement.
+- `improveloop calibrate AA` shows how often this rule promotes at zero effect
+  and how often it detects a given effect at a given number of pairs.
 
 ## Reading the numbers
 

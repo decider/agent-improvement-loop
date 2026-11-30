@@ -14,7 +14,7 @@ from pathlib import Path
 
 from improveloop.store import Store
 from improveloop.study.summary import summarize_runs
-from improveloop.study.verdict import logged_verdicts
+from improveloop.study.verdict import official_verdicts
 
 EXPECTED: dict[str, tuple[str, ...]] = {
     "desk-aa-weak": ("no_effect",),
@@ -30,7 +30,7 @@ TITLES = {
 
 def report(root: str | Path, expected: dict[str, tuple[str, ...]] = EXPECTED) -> tuple[str, bool]:
     store = Store(root)
-    latest = {v.study_id: v for v in logged_verdicts(store).values()}
+    latest = official_verdicts(store)  # each study's first logged verdict, which stands
     lines, ok = [], True
     for study_id, wanted in expected.items():
         v = latest.get(study_id)
@@ -43,6 +43,9 @@ def report(root: str | Path, expected: dict[str, tuple[str, ...]] = EXPECTED) ->
         ok &= good
         lines.append(f"   decision: {v.decision} ({'; '.join(v.reasons)})  "
                      f"[{'as expected' if good else 'EXPECTED ' + ' or '.join(wanted)}]")
+        if v.pairs_required is not None:
+            lines.append(f"   power: min_effect {v.min_effect:g} needs {v.pairs_required} known pairs "
+                         f"(A/A {v.power_baseline}); {v.n} known")
         pairs = {k: n for k, n in v.counts.items() if n}
         lines.append(f"   pairs: {pairs}; mean paired difference {v.mean_diff:+.3f}, "
                      f"{v.confidence:.0%} interval [{v.ci_low:.3f}, {v.ci_high:.3f}], noise band {v.noise_band}"
