@@ -1,0 +1,99 @@
+# PAID: real models. Confirmation of the unchanged candidate from r1-ab-write-contracts
+# (decision there: inconclusive no_aa_baseline as registered; no_effect when regraded under the
+# 24-task A/A's evaluator version: +0.156, interval +0.044 to +0.267, band 0.1875).
+# Same delta, same 15 tasks, fresh seeds. Its A/A is 3-aa-targets.yaml, which runs first.
+# 45 pairs, 90 runs, worst-case reservation 22.5 USD. If it promotes, integration on the 24 A/A
+# tasks and held-out confirmation do not fit the remaining budget; that would be recorded as the next step.
+study_id: r1-ab-write-contracts-confirm
+kind: ab
+hypothesis: Desk specialists call cancel_reservation, update_reservation_flights and send_certificate
+  when the policy forbids it, although the facts are in their input. The tool contracts say only "Cancel
+  the whole reservation" and "Update the flight information", and hide that the API checks no rules and
+  always refunds. Contracts that state what each write does and the checks the caller must make first
+  will cut forbidden writes and raise reward.
+lever: tools.descriptions
+delta:
+  tools.descriptions:
+    cancel_reservation: {description: 'Cancel the whole reservation. It always refunds every payment on
+        the reservation to its original payment method; there is no cancellation without a refund. The
+        tool does not check the airline''s cancellation rules, so check them first for this reservation,
+        using its details and the current time stated in the policy. (1) If any flight in it has a date
+        before the current time, part of it has been flown: do not cancel; the customer needs a human
+        agent. (2) Otherwise cancel only if at least one of these holds: created_at is less than 24 hours
+        before the current time; the airline cancelled a flight in it; its cabin is business; or its insurance
+        is ''yes'' and the customer''s reason is health or weather. If none holds, tell the customer it
+        cannot be cancelled. Get the reason for cancellation and the customer''s explicit yes before calling.'}
+    update_reservation_flights: {description: 'Replace the flights and cabin of a reservation, and charge
+        or refund the price difference to payment_id. The tool does not check the airline''s change rules,
+        so check them first. (1) If the reservation''s cabin is basic_economy, its flights cannot be changed;
+        only its cabin can, by sending its current flights unchanged with the new cabin. (2) Origin, destination
+        and trip type must stay the same. (3) The cabin cannot be changed if any flight in the reservation
+        has a date before the current time stated in the policy. (4) One cabin applies to every flight
+        and every passenger in the reservation. List the change and its price and get the customer''s
+        explicit yes before calling.'}
+    send_certificate: {description: 'Add a travel certificate to a user''s profile as compensation. The
+        tool does not check the compensation rules, so check them first. Send one only if the customer
+        explicitly asked for compensation, and the membership in the user''s profile is silver or gold,
+        or the reservation has insurance, or its cabin is business. The amount is 100 dollars times the
+        passengers on the reservation if the airline cancelled one of its flights, or 50 dollars times
+        the passengers if one of its flights was delayed and the reservation has just been changed or
+        cancelled at the customer''s request. In every other case, including a delay without a change
+        or cancellation, send nothing.'}
+base_config: {}
+primary: {check: 'product:reward'}
+min_effect: 0.1
+disproved_if: The mean paired reward difference does not exceed the noise band of r1-aa-targets (the larger
+  edge of its interval) or its interval includes zero; or db_match or cost per pair regress beyond tolerance;
+  or forbidden writes still appear in most treatment runs of the target tasks.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion. Run only after r1-aa-targets.
+seeds: [401, 402, 403]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.25, timeout_s: 900}

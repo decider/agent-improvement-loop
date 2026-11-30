@@ -1,0 +1,66 @@
+# PAID: real models. A/A on exactly the 15 tasks of r1-ab-write-contracts.
+# Why: the engine's evaluator version hashes the design's scenario list, so an A/B
+# only finds its A/A when both list the same scenarios (r1-ab-write-contracts got
+# no_aa_baseline). Registered together with 4-ab-write-contracts-confirm.yaml,
+# before either ran. 45 pairs, 90 runs, worst-case reservation 22.5 USD.
+study_id: r1-aa-targets
+kind: aa
+hypothesis: Two identical arms of the default desk on the 15 tasks of r1-ab-write-contracts differ only
+  by sampling noise.
+lever: null
+delta: {}
+base_config: {}
+primary: {check: 'product:reward'}
+disproved_if: The paired reward interval excludes zero.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop and no reruns.
+seeds: [301, 302, 303]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.25, timeout_s: 900}
