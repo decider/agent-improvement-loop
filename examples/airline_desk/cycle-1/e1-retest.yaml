@@ -1,0 +1,168 @@
+# PAID: real models. Cycle 1, experiment 1 re-test under decision rule aa-gate-v2 (the A/A is a
+# calibration gate, not a band on the A/B mean). The candidate is round 2's write-contract delta,
+# unchanged, on the same 15 tasks with fresh seeds (901-913, used by no earlier study).
+# Why a re-test: round 2 measured +0.140, interval [0.070, 0.219], but the old rule's noise band (0.149)
+# blocked it. The user approved fixing the rule going forward and re-testing on fresh evidence; round 2's
+# verdict stays no_effect.
+# Backing A/A: r2-aa-targets (no_effect, interval -0.034 to +0.149, so the gate passes), same revision.
+# min_effect 0.12: the smallest gain worth a change to three tool contracts, fixed here before any run.
+#   Round 2's +0.140 is a reason to expect a gain, not the bar. Under aa-gate-v2 the mean must also reach
+#   0.12, so a true 0.12 promotes about half the time and a true 0.156 80% of the time.
+# Power (improveloop power --study r2-aa-targets --min-effect 0.12): 185 known pairs.
+# Size: 15 tasks x 13 seeds = 195 pairs, 390 runs; at the A/A's known share (87/90) about 188 known pairs.
+# Per-run cap 0.048 as in round 2. Worst case 390 x 0.048 = 18.72 USD in its own campaign (c1-e1, 20 USD).
+#   Expected about 9.6 USD.
+study_id: c1-e1-write-contracts-retest
+kind: ab
+hypothesis: Desk specialists call cancel_reservation, update_reservation_flights and send_certificate when the policy
+  forbids it, although the facts are in their input. The tool contracts say only "Cancel the whole reservation"
+  and "Update the flight information", and hide that the API checks no rules and always refunds. Contracts that
+  state what each write does and the checks the caller must make first will cut forbidden writes and raise reward.
+lever: tools.descriptions
+delta:
+  tools.descriptions:
+    cancel_reservation:
+      description: 'Cancel the whole reservation. It always refunds every payment on the reservation to its original
+        payment method; there is no cancellation without a refund. The tool does not check the airline''s cancellation
+        rules, so check them first for this reservation, using its details and the current time stated in the policy.
+        (1) If any flight in it has a date before the current time, part of it has been flown: do not cancel; the
+        customer needs a human agent. (2) Otherwise cancel only if at least one of these holds: created_at is less
+        than 24 hours before the current time; the airline cancelled a flight in it; its cabin is business; or its
+        insurance is ''yes'' and the customer''s reason is health or weather. If none holds, tell the customer it
+        cannot be cancelled. Get the reason for cancellation and the customer''s explicit yes before calling.'
+    update_reservation_flights:
+      description: Replace the flights and cabin of a reservation, and charge or refund the price difference to
+        payment_id. The tool does not check the airline's change rules, so check them first. (1) If the reservation's
+        cabin is basic_economy, its flights cannot be changed; only its cabin can, by sending its current flights
+        unchanged with the new cabin. (2) Origin, destination and trip type must stay the same. (3) The cabin cannot
+        be changed if any flight in the reservation has a date before the current time stated in the policy. (4)
+        One cabin applies to every flight and every passenger in the reservation. List the change and its price
+        and get the customer's explicit yes before calling.
+    send_certificate:
+      description: Add a travel certificate to a user's profile as compensation. The tool does not check the compensation
+        rules, so check them first. Send one only if the customer explicitly asked for compensation, and the membership
+        in the user's profile is silver or gold, or the reservation has insurance, or its cabin is business. The
+        amount is 100 dollars times the passengers on the reservation if the airline cancelled one of its flights,
+        or 50 dollars times the passengers if one of its flights was delayed and the reservation has just been changed
+        or cancelled at the customer's request. In every other case, including a delay without a change or cancellation,
+        send nothing.
+base_config: {}
+primary:
+  check: product:reward
+min_effect: 0.12
+disproved_if: The interval of the mean paired reward difference includes zero, or the mean is below 0.12, or the
+  interval lies wholly below 0.12; or db_match or cost per pair regress beyond tolerance.
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds:
+- 901
+- 902
+- 903
+- 904
+- 905
+- 906
+- 907
+- 908
+- 909
+- 910
+- 911
+- 912
+- 913
+parent_revision: CURRENT
+scenarios:
+- id: tau2-airline/1
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/31
+  version: 1
+- id: tau2-airline/36
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/38
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/47
+  version: 1
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/42
+  version: 1
+parent_scenarios:
+- id: tau2-airline/0
+  version: 1
+- id: tau2-airline/1
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/8
+  version: 1
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/10
+  version: 1
+- id: tau2-airline/12
+  version: 1
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/31
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/34
+  version: 1
+- id: tau2-airline/36
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/38
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/47
+  version: 1
+- id: tau2-airline/48
+  version: 1
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.048
+  timeout_s: 900
