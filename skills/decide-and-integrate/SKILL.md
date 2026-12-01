@@ -25,7 +25,8 @@ Read the design first, then the results. Choose exactly one decision:
 | **promote** | The interval's lower bound is above zero, the mean is at least `min_effect` and every guardrail passes. Goes on to integration and held-out |
 | **no_effect** | Otherwise: a gain, but smaller than the pre-registered `min_effect` |
 
-The first rule that applies wins, in this order. The matching A/A is a gate
+The first rule that applies wins, in this order (an integration uses the
+no-harm rule in section 3). The matching A/A is a gate
 (it must exist, and one whose interval excludes zero blocks its scope); it sets
 no band on the mean. `improveloop.study.verdict` computes it; never pick a
 decision by hand.
@@ -55,13 +56,28 @@ A result is stale for promotion when any of these changed since the design:
   is not new behavioural evidence.
 - **Overlap.** Another promoted change touched the same lever or files.
 
-## 3. Integration test on current main
+## 3. Integration: a no-harm check on current main
 
-Rebase the candidate on current main. Rerun `check_change` and the product's
-tests. Then run a smaller matched comparison: control is current main,
-treatment is current main plus the change, on the target cases plus regression
-cases. If another recent promotion could interact, include a combined arm. A
-change that wins alone but fails here is not promoted.
+Since 2026-12-01 the A/B proves the gain on its target cases; integration only
+checks for harm on the whole parent cohort, and for interactions between
+winners. Re-proving a diluted gain there would need about 1,200 pairs.
+
+- Rebase on current main; rerun `check_change` and the product's tests.
+- Register `kind: integration` on the original (root) scenarios: `integrates`
+  lists the promoted A/Bs, `levers` names their levers, `delta` is exactly the
+  union of their deltas, `harm_margin` is the largest loss you accept, and
+  `min_effect` is the diluted gain you expect across the cohort (0 if none).
+- `study run` refuses it before spend unless each listed study has an official
+  `promote` A/B verdict on this revision and grader version, the delta is the
+  union with no conflicting key, a matching A/A exists and the plan is powered
+  (`improveloop power --study AA --harm-margin H --min-effect D`).
+- Rule `no-harm-v1`, after the usual inconclusive and preliminary tests:
+  **reject** if a guardrail fails or the whole interval is below zero;
+  **promote** if the lower bound is above `-harm_margin`; otherwise
+  **no_effect** ("could not rule out a loss larger than harm_margin").
+- Bundle winners that could interact in one integration. A change that wins
+  alone but fails here is not promoted. Detail:
+  [decision rules](references/decision-rules.md#integration-the-no-harm-rule).
 
 ## 4. Held-out confirmation
 
@@ -77,7 +93,8 @@ decision, candidate and main revisions tested, design hash, metric and
 guardrail tables with both denominators, integration and held-out results,
 spend (known total plus unknown count), approver and date.
 Write it with `improveloop.study.promote(...)`; it refuses unless an integration
-verdict on the current revision decided promote.
+verdict on the current revision decided promote, and records the A/B studies
+that integration bundled.
 
 Merge only after approval and by the repository's own rules. Keep accepted,
 merged and deployed revisions distinct.

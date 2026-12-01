@@ -47,7 +47,7 @@ min_effect: 0.15                     # required: the smallest gain worth having 
 |---|---|---|
 | `aa` | Control against control. The calibration gate: proves setup and grading are deterministic and measures the per-pair spread that sizes later A/Bs. Run it first. | No `lever`, empty `delta`. |
 | `ab` | Control against control plus one change. | One `lever`, a non-empty `delta` and `min_effect` > 0. Refused before spend without a matching A/A or with too few planned pairs (Power, below). |
-| `integration` | The candidate retested on the current revision over the original scenarios, before promotion. | As `ab`, and `scenarios` must equal `parent_scenarios`. |
+| `integration` | A no-harm check of promoted A/B winners, together, on the current revision over the original scenarios, before promotion (below). | `levers` (one or more), the union delta of the studies in `integrates`, `harm_margin` > 0 and `min_effect` >= 0; `scenarios` must equal `parent_scenarios`. Needs a matching A/A and the power check. |
 | `pilot` | A cheap first look at a change: estimates its spread and gives an early signal. | As `ab`, but `min_effect` is optional and no A/A or power check is needed. The verdict is capped at `preliminary`: a pilot never promotes or rejects. Indexed as `ab`. |
 
 **The matching A/A.** An A/B or integration study is backed by an A/A whose official verdict was
@@ -63,7 +63,7 @@ its scenarios, because the harness is not trustworthy there. The A/A sets no ban
 A/B's paired interval already carries the noise. (Until 2026-12-01 the mean also had to clear the A/A
 interval's larger edge, which counted the noise twice; see `docs/round-2.md`.)
 
-**The decision rule.** The first that applies wins:
+**The decision rule** for `ab` (integration has its own, below). The first that applies wins:
 
 1. `inconclusive`: invalid setup, unmatched arms, treatment not exposed, unknown guardrail, no matching
    A/A, or a failed A/A on the scope.
@@ -83,9 +83,42 @@ counts as unknown. Before that, `study verdict` prints a result labelled `INTERI
 (`verdict_interim`), which promotion cannot cite. The official verdict stands: recomputing it later
 logs a recheck, and a different result is reported as `MISMATCH` (exit 1), never a replacement.
 
+### Integration: a no-harm check
+
+Since 2026-12-01 an integration does not re-prove the gain. The A/B proves it on its target cases; a fix
+on 2 of 24 tasks adds only about +0.05 across all 24, so re-proving it there took about 1,200 pairs.
+Integration checks two things on the whole parent cohort: that the bundle loses no more than
+`harm_margin` elsewhere, and that the winners do not interfere with each other.
+
+```yaml
+kind: integration
+levers: [instructions.agent, tools.lookup]          # every lever the bundled deltas change
+integrates: [orders-ab-prompt, orders-ab-lookup]     # promoted A/B studies
+delta: {prompts.agent: agent_v2.md, tools.lookup: v2}  # exactly the union of their deltas
+harm_margin: 0.05   # the largest loss across the parent cohort we accept
+min_effect: 0.03    # the diluted gain expected across the cohort; sizes the study only (0 is allowed)
+```
+
+- **Before any run** `study run` refuses an integration unless every study in `integrates` has an official
+  `promote` A/B verdict on the same product revision and grader version, and its `delta` equals the union of
+  their deltas. Two studies that set one key to different values cannot be bundled.
+- **The rule** (`decision_rule: no-harm-v1`). The same `inconclusive` and `preliminary` tests come first: it
+  needs a matching A/A for its scenarios and revision, and a failed A/A blocks it. Then:
+  1. `reject`: a guardrail fails, or the whole interval lies below zero (the bundle hurts).
+  2. `promote`: the interval's lower bound is above `-harm_margin` and every guardrail passes.
+  3. Otherwise `no_effect`: "could not rule out a loss larger than harm_margin".
+- **`min_effect`** here is the gain expected across the parent cohort from the bundled winners, diluted
+  by the cases they do not touch. It sizes the study only. Use 0 when you expect no measurable gain: the
+  conservative case, and the largest study.
+- **Older integrations** (registered before 2026-12-01, one `lever`, no `harm_margin`) still load and keep the
+  A/B rule they were registered under.
+- Promotion (`improveloop.study.promote`) still needs an integration verdict that decided `promote`; its
+  record names the A/B studies the integration bundled.
+
 ## Power
 
-Every `ab` and `integration` comparison is power-checked before any spend; no flag turns it off.
+Every `ab` and `integration` comparison is power-checked before any spend; no flag turns it off. The steps
+below size an A/B; an integration is sized at the end of the list.
 
 1. `min_effect` (`d`) is the smallest gain in the primary metric worth having.
 2. `q` is an 80% upper confidence bound (Wilson) on the matching A/A's discordance, the share of pairs
@@ -103,15 +136,21 @@ Every `ab` and `integration` comparison is power-checked before any spend; no fl
    pairs. The message gives the pairs needed, seeds to add and the cost from the A/A's measured cost
    per run.
 6. At verdict time, fewer known pairs than needed gives `preliminary`, whatever `sample_floor` says.
+7. An integration needs the pairs for the interval's lower bound to clear `-harm_margin` with power 0.80
+   when the true effect is `min_effect` (`d`, 0 or more), with the same spread `s` taken at `d`:
+   `n = ((1.96 + 0.84) * s / (harm_margin + d))^2`. Steps 5 and 6 apply as for an A/B.
 
 Plan with `improveloop power --study AA --min-effect 0.1 0.15 0.2`, or give explicit numbers
-(`--pass-rate`, `--discordance` or `--sd`). It prints:
+(`--pass-rate`, `--discordance` or `--sd`). Add `--harm-margin 0.05 0.1` to size an integration; `--min-effect`
+is then the diluted gain (default 0). It prints:
 
 - the pairs and cost for each effect;
 - the smallest effect a given number of pairs detects (`--pairs 45`);
 - the gain promoted 80% of the time at that size;
 - a suggested `limits.max_cost_usd`: 3 times the A/A's 95th-percentile run cost. That keeps
   reservations near real spend, so a correctly sized study fits the campaign;
+- with `--harm-margin`, the integration's pairs and cost for each margin and gain, and the smallest loss a
+  given number of pairs rules out;
 - an A/A sizing hint: the A/A pairs that bring the A/A interval's half-width to at most `min_effect / 2`
   (`1.96 * s / sqrt(n)`, with `s` the A/A spread), and this A/A's own half-width. At that width a harness
   bias as large as `min_effect` shows as an A/A interval excluding zero about 97% of the time, and a bias
@@ -145,6 +184,28 @@ pairs the check asks for):
 - Reproduce: `improveloop calibrate r1-aa-default --root ROUND1 --min-effect 0.15 --pairs 167 --effects 0
   0.15 0.195 --replays 1000`.
 
+**Calibration of the no-harm rule** (2026-12-01; `improveloop calibrate AA --harm-margin H --min-effect D
+--effects -H 0 D`; 1,000 replays per cell, seed 0, 1,000 bootstrap samples; at the pairs the check asks for):
+
+| A/A | `harm_margin`, `min_effect`, pairs | Pass at a true loss of `harm_margin` (false pass) | Pass at 0 | Pass at `min_effect` |
+|---|---|---|---|---|
+| synthetic, 120 pairs, 36 discordant | 0.05, 0, 1056 | 0.025 | 0.829 | 0.829 |
+| synthetic, 120 pairs, 36 discordant | 0.10, 0, 264 | 0.031 | 0.837 | 0.837 |
+| synthetic, 120 pairs, 36 discordant | 0.10, 0.05, 134 | 0.025 | 0.584 | 0.886 |
+| synthetic, 120 pairs, 36 discordant | 0.05, 0.05, 302 | 0.034 | 0.370 | 0.882 |
+| synthetic, 90 pairs, 8 discordant | 0.10, 0, 93 | 0.025 | 0.880 | 0.880 |
+| synthetic, 90 pairs, 8 discordant | 0.10, 0.05, 58 | 0.040 | 0.673 | 0.887 |
+| 44 pairs, 6 discordant (the shape of `r1-aa-targets`) | 0.10, 0, 146 | 0.031 | 0.897 | 0.897 |
+| 44 pairs, 6 discordant | 0.10, 0.05, 82 | 0.031 | 0.729 | 0.905 |
+
+- A true loss of exactly `harm_margin` passes 2.5-4.0% of the time (planned: 2.5%). The excess comes from
+  the percentile bootstrap at small sizes; rerun with 4,000 replays, the 58-pair cell gave 3.0% and 3.3%.
+- A true effect of `min_effect` passes 83-91% of the time (planned: 80%; the discordance upper bound makes
+  the sizing conservative).
+- Sizing for a small diluted gain needs far fewer pairs than for none: 0.10 margin with a 0.05 gain needs
+  about half the pairs of the same margin with no gain. If the true gain is smaller than `min_effect`, the
+  pass rate falls (column "Pass at 0").
+
 The free demo's A/A has no discordant pair, so its sizing spread comes from the effect. With 2 seeds per
 task (24 pairs), `min_effect: 0.3` needs 21 known pairs. The scripted arms are deterministic, so seed 1
 repeats seed 0: the demo shows the mechanics, not evidence.
@@ -158,13 +219,16 @@ Required means the design is refused without it.
 | `study_id` | yes | Letters, digits, `_`, `.`, `-`; starts with a letter or digit. A new id for every changed design. |
 | `kind` | no, default `ab` | `aa`, `ab`, `integration` or `pilot` (above). |
 | `hypothesis` | yes | At least 10 characters: what the change does and why. |
-| `lever` | for `ab` and `integration` | The one lever id changed. Must exist in the product's levers file. |
-| `delta` | for `ab` and `integration` | Config the treatment arm changes. Every key must be a `config_keys` entry of `lever`; no key may set a pinned model. |
+| `lever` | for `ab` and `pilot` | The one lever id changed. Must exist in the product's levers file. |
+| `levers` | for `integration` | Every lever id the bundled deltas change (one or more, each used by a delta key). Only an integration may name several. |
+| `delta` | for `ab`, `pilot` and `integration` | Config the treatment arm changes. Every key must be a `config_keys` entry of `lever` (of one of `levers` for an integration); no key may set a pinned model. An integration's delta is exactly the union of the deltas it `integrates`. |
 | `base_config` | no | Config both arms share. Control runs `base_config`; treatment runs `base_config` plus `delta`. |
 | `primary.check` | yes | The name of a grader result the project's graders produce, for example `product:reward` (a product check passed through by `product_check_graders`) or the name of an `OutcomeGrader`. |
 | `primary.denominator` | no, default `known_pairs` | `known_pairs`: pairs with both outcomes known. `all_pairs`: every pair except invalid setup, with censored or unknown outcomes counted as not passing. |
 | `disproved_if` | yes | The result that would disprove the hypothesis, in words. |
-| `min_effect` | for `ab` and `integration` | The smallest gain worth having, above 0. Promote needs the mean to reach it; an interval wholly below it is `reject`. It sizes the study (Power, below). |
+| `min_effect` | for `ab` | The smallest gain worth having, above 0. Promote needs the mean to reach it; an interval wholly below it is `reject`. It sizes the study (Power, below). For an `integration`: the diluted gain expected across the parent cohort, 0 or more; it sizes the study only. |
+| `harm_margin` | for `integration` only | The largest loss in the primary metric across the parent cohort we accept, above 0. Promote needs the interval's lower bound above `-harm_margin`. |
+| `integrates` | for `integration` only | The study ids of the promoted A/B studies whose deltas this bundles. |
 | `power` | no, default 0.80 | Chance of detecting `min_effect`. May only be raised. |
 | `guardrails` | yes | A list of `{metric, max_regression, higher_is_better}`. Must include `cost_per_pair` (run cost in USD; set `higher_is_better: false` to block cost rises). Other metrics are grader result names, such as `product:db_match` or an invariant's name. |
 | `sample_floor` | yes | Matched pairs needed for a decision; fewer gives `preliminary`. The power check can only raise it. See the [sample floors](../skills/design-study/references/sample-floors.md). |
@@ -199,3 +263,5 @@ refused before any run. Unknown scenario ids or versions are refused too.
 - With `--changed-from GIT_REF`: a changed file that is protected or outside every lever.
 - An `ab` or `integration` design with no matching A/A, an A/A whose interval excludes zero, or
   fewer planned known pairs than the power check needs.
+- An `integration` whose `integrates` names a study without an official `promote` A/B verdict on the same
+  revision and grader version, or whose `delta` is not the union of theirs (conflicting keys included).

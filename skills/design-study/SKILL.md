@@ -27,9 +27,12 @@ spend and refuses on any problem.
    lever. Interleave or randomise run order so load and time of day are shared.
 4. **Primary metric and min_effect.** One metric that tests the mechanism:
    `primary.check` names a grader result (for example `product:reward`), with
-   its denominator. `min_effect` (required for `ab` and `integration`) is the
+   its denominator. `min_effect` (required for `ab`) is the
    smallest gain worth having: promote needs the mean to reach it. It also
-   sizes the study (see Power below).
+   sizes the study (see Power below). An `integration` is a no-harm check of
+   promoted A/Bs: it declares `harm_margin` (the largest loss accepted across
+   the cohort), `integrates`, `levers`, and `min_effect` as the diluted gain
+   expected (0 allowed). See [decide-and-integrate](../decide-and-integrate/SKILL.md).
 5. **Guardrails.** Other outcome checks and invariants, cost per run, latency and
    steps, each with a tolerance (`max_regression`). `cost_per_pair` is
    required. Hard invariants (safety, data integrity, permissions) block
@@ -62,8 +65,8 @@ Template: [design template](references/design-template.md).
 ## Power
 
 `improveloop study run` refuses an `ab` or `integration` design too small for
-the interval's lower bound to clear zero at a true effect of `min_effect`
-(alpha 0.05 two-sided, power 0.80). It sizes with the larger of the matching
+the interval's lower bound to clear zero (an integration: `-harm_margin`;
+`power --harm-margin`) at a true effect of `min_effect` (alpha 0.05, power 0.80). It sizes with the larger of the matching
 A/A's per-pair spread and the spread a true effect implies (`s^2 = q + d -
 d^2`, `q` an upper bound on A/A discordance). No flag turns it off. Size it
 first:

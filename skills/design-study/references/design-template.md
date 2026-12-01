@@ -9,14 +9,15 @@ is a new study id.
 study_id: <product>-<kind>-<short-name>       # new id for every changed design
 kind: ab                                      # aa | ab | integration | pilot
 hypothesis: <what the change does and why, at least 10 characters>
-lever: <lever id from levers.yaml>            # omit for an A/A
+lever: <lever id from levers.yaml>            # omit for an A/A; an integration uses levers: [...]
 delta: {<config key of that lever>: <treatment value>}   # {} for an A/A
 base_config: {}                               # config both arms share
 primary:
   check: product:reward                       # a grader result name
   denominator: known_pairs                    # or all_pairs
 disproved_if: <the result that would disprove it>
-min_effect: 0.15                              # smallest gain worth finding; sizes the study (ab, integration)
+min_effect: 0.15                              # smallest gain worth finding; sizes the study (ab). integration: diluted gain, >= 0
+# integration only: harm_margin: 0.05 (largest loss accepted), integrates: [<promoted A/B ids>], delta = their union
 guardrails:
   - {metric: cost_per_pair, higher_is_better: false, max_regression: 0.0}   # required
   - {metric: <grader result name>, max_regression: 0.0}

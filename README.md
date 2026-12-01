@@ -26,6 +26,8 @@ It prints each verdict and per-arm summary, and writes a review packet to `runs/
 
 An A/B or integration study declares `min_effect`, the smallest gain worth having. It promotes when the paired interval's lower bound is above zero, the mean is at least `min_effect` and every guardrail passes. The matching A/A is a calibration gate: it must exist, and one whose interval excludes zero blocks its scope, but it sets no band on the A/B mean. Before any spend, `improveloop study run` reads that A/A, computes the known pairs needed for the lower bound to clear zero at a true gain of `min_effect` (alpha 0.05 two-sided, power 0.80) and refuses a study too small, giving the pairs and cost it needs. No flag turns this off; a `pilot` may be underpowered but never decides. `improveloop power` and `improveloop calibrate` size and check studies for free. Details: `docs/study-design.md` (Power).
 
+Integration is a no-harm check (since 1 December 2026): the A/B proves the gain on its target cases, and an integration bundles promoted A/Bs and runs them on the whole original cohort. It promotes when the interval's lower bound is above `-harm_margin`, the largest loss accepted. Details: `docs/study-design.md` (Integration).
+
 ## How it fits together
 
 - **Your product** (the agent system) stays separate. It plugs in through one small interface, the product boundary.

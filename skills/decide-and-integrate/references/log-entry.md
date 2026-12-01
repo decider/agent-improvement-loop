@@ -15,7 +15,8 @@ evidence:
   primary metric per arm, with denominators
   guardrails per arm against tolerance
   censored / invalid / unknown counts per arm
-  integration result on main revision X (if promoted)
+  integration (no-harm) on main revision X: studies integrated, harm_margin,
+    interval, decision (if promoted)
   held-out result (if run)
 spend: known total, count of unknown costs
 approver: person, or written delegation quoted (promote only)

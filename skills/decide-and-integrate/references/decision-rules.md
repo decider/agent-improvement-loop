@@ -11,7 +11,8 @@ not by what looks interesting now.
 
 ## Order of checks
 
-`improveloop.study.verdict` applies these in order; the first that applies wins.
+`improveloop.study.verdict` applies these in order to an A/B; the first that
+applies wins. An integration uses the no-harm rule below.
 
 1. **inconclusive.** Invalid setup, unmatched arms, the treatment did not reach
    the arms, the design changed after registration, an unknown guardrail, no
@@ -26,7 +27,7 @@ not by what looks interesting now.
    data rule out a gain worth having).
 5. **promote.** The interval's lower bound is above zero, the mean is at least
    `min_effect` and every guardrail passes. Promotion still needs the
-   integration test on current main, held-out confirmation and a person's
+   no-harm integration on current main, held-out confirmation and a person's
    approval.
 6. **no_effect.** Otherwise: a positive gain below `min_effect`, the smallest
    gain worth having.
@@ -34,6 +35,34 @@ not by what looks interesting now.
 The A/A sets no band on the A/B mean: the paired interval already carries the
 noise. Until 2026-12-01 the mean also had to clear the A/A interval's edge,
 which counted the noise twice (round 2, `docs/round-2.md`).
+
+## Integration: the no-harm rule
+
+Since 2026-12-01 (`decision_rule: no-harm-v1`). The A/B proves the gain on its
+targets; integration checks the bundled winners for harm on the whole parent
+cohort and for interactions between them.
+
+1. **inconclusive** and **preliminary** as above: it still needs a matching
+   A/A for its scenarios and revision, a failed A/A blocks it, and fewer known
+   pairs than the power check needs is preliminary. A study it `integrates`
+   that is not a promoted A/B on this revision and grader version, or a delta
+   that is not the union of theirs, is refused before spend and inconclusive
+   at verdict time.
+2. **reject.** A guardrail failed, or the whole interval lies below zero: the
+   bundle hurts.
+3. **promote.** The interval's lower bound is above `-harm_margin`, and every
+   guardrail passes. The interval may include zero.
+4. **no_effect.** Otherwise: "could not rule out a loss larger than
+   harm_margin". Run a larger integration, or split the bundle to find the
+   change that costs.
+
+`min_effect` here is the diluted gain expected across the cohort (0 or more);
+it sizes the study only: `n = ((1.96 + 0.84) * s / (harm_margin +
+min_effect))^2`. `improveloop calibrate AA --harm-margin H` replays this rule:
+a true loss of `harm_margin` passes about 2.5-4% of the time, a true gain of
+`min_effect` about 85-90% at the planned pairs (`docs/study-design.md`).
+
+Integrations registered before 2026-12-01 (no `harm_margin`) keep the A/B rule.
 
 ## Integrity
 
