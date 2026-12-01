@@ -74,6 +74,10 @@ def cmd_study_verdict(args: argparse.Namespace) -> int:
         text = (f"INTERIM ({v.counts['pending']} pairs still pending; nothing official logged, not citable)\n"
                 + text)
     check = rechecks(store, args.study)[-1] if had else None
+    if check is not None and check.rule_changed:
+        now = check.recomputed.get("decision")
+        text += (f"\nlogged under an earlier decision rule, which stands; the current rule gives {now}. "
+                 "Only the evidence is compared.")
     if check is not None:
         text += ("\nrecomputed: matches the first logged verdict" if check.matches else
                  "\nMISMATCH: recomputing differs from the first logged verdict, which stands; fields: "
@@ -93,13 +97,11 @@ def cmd_power(args: argparse.Namespace) -> int:
         design, _ = load_design(store, args.study)
         alpha = round(1 - design.confidence, 12)
         var = variance_of(raw)
-        if args.band is not None:
-            var = var.model_copy(update={"band": args.band})
         costs = run_costs(store, args.study)
     else:
         try:
             var = explicit_variance(pass_rate=args.pass_rate, discordance=args.discordance, sd=args.sd,
-                                    aa_pairs=args.aa_pairs, band=args.band or 0.0)
+                                    aa_pairs=args.aa_pairs)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -116,7 +118,7 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     if args.pairs:
         kw["pair_counts"] = args.pairs
     try:
-        result = calibrate_study(Store(args.root), args.study, band=args.band, min_effect=args.min_effect, **kw)
+        result = calibrate_study(Store(args.root), args.study, min_effect=args.min_effect, **kw)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -202,7 +204,6 @@ def parser() -> argparse.ArgumentParser:
     pw.add_argument("--discordance", type=float, help="share of pairs whose arms differ")
     pw.add_argument("--sd", type=float, help="standard deviation of the per-pair differences")
     pw.add_argument("--aa-pairs", type=int, help="pairs behind --discordance or --sd (applies the discordance floor)")
-    pw.add_argument("--band", type=float, help="A/A noise band (default: the study's, else 0)")
     pw.add_argument("--min-effect", type=float, nargs="+", default=[0.10, 0.15, 0.20])
     pw.add_argument("--pairs", type=int, nargs="+", help="known pairs to report the smallest detectable effect for")
     pw.add_argument("--cost-per-run", type=float, help="USD per run (default: the study's measured mean)")
@@ -214,7 +215,6 @@ def parser() -> argparse.ArgumentParser:
     cal.add_argument("--effects", type=float, nargs="+", default=[0.0, 0.05, 0.10, 0.15, 0.20])
     cal.add_argument("--pairs", type=int, nargs="+", help="known pairs per replay (default: around the power need)")
     cal.add_argument("--min-effect", type=float, default=0.10)
-    cal.add_argument("--band", type=float, help="noise band (default: the one the A/A sets)")
     cal.add_argument("--replays", type=int, default=400)
     cal.add_argument("--bootstrap-samples", type=int, default=1000)
     cal.add_argument("--seed", type=int, default=0)

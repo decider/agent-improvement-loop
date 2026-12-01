@@ -12,8 +12,9 @@ from improveloop.store import Store
 from improveloop.study import StudyDesign, calibrate, load_design, verdict
 from improveloop.study.design import ALPHA, POWER
 from improveloop.study.power import (
-    COST_HEADROOM, FLOOR_CONFIDENCE, detectable_effect, discordance_upper, effect_sd, explicit_variance,
-    pairs_needed, required_pairs, run_costs, sd_floor, sizing_sd, smallest_detectable, variance,
+    AA_HALF_WIDTH_SHARE, ASSUMED_SD, COST_HEADROOM, FLOOR_CONFIDENCE, aa_pairs_for_check, aa_size_hint,
+    detectable_effect, discordance_upper, effect_sd, explicit_variance, pairs_needed, promoted_80, required_pairs,
+    run_costs, sd_floor, sizing_sd, smallest_detectable, variance, variance_of,
 )
 from improveloop.grading import product_check_graders
 from test_study_support import design as support_design, make_record, plan
@@ -22,7 +23,7 @@ from test_loop import design
 
 
 def test_constants_are_the_owner_defaults():
-    assert (ALPHA, POWER, FLOOR_CONFIDENCE, COST_HEADROOM) == (0.05, 0.80, 0.80, 3.0)
+    assert (ALPHA, POWER, FLOOR_CONFIDENCE, COST_HEADROOM, AA_HALF_WIDTH_SHARE) == (0.05, 0.80, 0.80, 3.0, 0.5)
 
 
 def test_pairs_needed_follows_the_paired_normal_formula():
@@ -58,10 +59,37 @@ def test_sizing_uses_the_spread_a_true_effect_implies():
     assert smallest_detectable(quiet, required_pairs(quiet, 0.3)) <= 0.3 < smallest_detectable(quiet, 20)
 
 
-def test_the_noise_band_raises_the_pairs_needed_or_rules_the_effect_out():
-    assert pairs_needed(0.5, 0.15, band=0.05) == pairs_needed(0.5, 0.15)  # a small band costs nothing
-    assert pairs_needed(0.5, 0.15, band=0.12) > pairs_needed(0.5, 0.15)
-    assert pairs_needed(0.5, 0.15, band=0.15) is None and pairs_needed(0.5, 0.10, band=0.19) is None
+R2_AA = {"study_id": "r2-aa-targets", "kind": "aa", "decision": "no_effect", "denominator": "known_pairs",
+         "n": 87, "discordant": 17, "mean_diff": 5 / 87, "diff_sd": None, "ci_low": -0.034, "ci_high": 0.149,
+         "counts": {"recovered": 11, "regressed": 6, "unchanged": 70, "censored": 3, "pending": 0}}
+
+
+def test_sizing_has_no_band_term():
+    """Round 2's A/A (interval -0.034 to +0.149): the band rule made 0.15 need 774,347 pairs and 0.20 need
+    109. Sized for the lower bound alone, they need 126 and 78."""
+    var = variance_of(R2_AA)
+    assert "band" not in var.model_fields
+    for d, want in ((0.15, 126), (0.20, 78)):
+        assert required_pairs(var, d) == pairs_needed(sizing_sd(var, d), d) == want
+    with pytest.raises(TypeError):
+        pairs_needed(0.5, 0.15, band=0.12)  # type: ignore[call-arg]
+
+
+def test_a_true_effect_of_min_effect_meets_the_mean_test_about_half_the_time():
+    sd, d = 0.6, 0.15
+    n = pairs_needed(sd, d)
+    za, zp = 1.959964, 0.841621
+    assert promoted_80(sd, d, n) == pytest.approx(d + zp * sd / math.sqrt(n))
+    assert promoted_80(sd, d, n) == pytest.approx(d * (1 + zp / (za + zp)), rel=0.02)  # about 1.3 x min_effect
+
+
+def test_aa_sizing_hint_targets_half_of_min_effect():
+    """Round 2's A/A spread (0.483): a half-width of 0.075 (min_effect 0.15) needs about 160 A/A pairs."""
+    var = variance_of(R2_AA)
+    assert aa_pairs_for_check(var.sd, 0.15) == math.ceil((1.959964 * var.sd / 0.075) ** 2) == 160
+    assert aa_pairs_for_check(var.sd, 0.20) < aa_pairs_for_check(var.sd, 0.15)
+    assert aa_size_hint(0.15) == aa_pairs_for_check(ASSUMED_SD, 0.15) == 171
+    assert aa_pairs_for_check(0.5, 0.0) is None
 
 
 def _ab(**over):
@@ -178,9 +206,12 @@ def test_power_cli_from_a_study_and_from_numbers(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "min_effect 0.3 (sd 0.483): 21 known pairs, 42 runs, about $0.00" in out and "30 known pairs detect" in out
     assert "Suggested limits.max_cost_usd" in out
+    assert "A/A as a calibration check (target half-width at most 0.5 x min_effect" in out
+    assert "min_effect 0.3: half-width 0.150 needs about" in out
     assert main(["--json", "power", "--sd", "0.53", "--min-effect", "0.22", "--pairs", "45",
                  "--cost-per-run", "0.025"]) == 0
     data = json.loads(capsys.readouterr().out)
+    assert data["rows"][0]["aa_pairs_for_check"] == aa_pairs_for_check(0.53, 0.22)
     need = required_pairs(explicit_variance(sd=0.53), 0.22)
     assert need == pairs_needed((0.53 ** 2 + 0.22 - 0.22 ** 2) ** 0.5, 0.22)
     assert data["rows"][0]["required_pairs"] == need
@@ -199,17 +230,24 @@ def _synthetic_aa(n=120, discordance=0.3, pass_rate=0.5):
 
 
 def test_calibration_keeps_false_promotes_low_and_reaches_power_at_the_required_pairs():
+    """At the pairs the check asks for: the lower bound clears zero at least 80% of the time at a true
+    effect of min_effect; the full rule (mean at least min_effect too) promotes about half the time
+    there and at least 80% of the time at promoted_80; at zero effect it almost never promotes."""
     pairs = _synthetic_aa()
-    need = required_pairs(variance(pairs=len(pairs), discordant=36), 0.15)
-    result = calibrate(pairs, effects=(0.0, 0.15), pair_counts=(40, need), min_effect=0.15, band=0.0,
+    var = variance(pairs=len(pairs), discordant=36)
+    need = required_pairs(var, 0.15)
+    big = round(promoted_80(sizing_sd(var, 0.15), 0.15, need), 3)
+    result = calibrate(pairs, effects=(0.0, 0.15, big), pair_counts=(40, need), min_effect=0.15,
                        replays=400, bootstrap_samples=600, seed=7)
-    zero = [c for c in result.cells if c.effect == 0.0]
-    assert all(c.promote_rate <= 0.07 for c in zero), zero
-    assert result.false_promote_rate <= 0.07
-    [at_need] = [c for c in result.cells if c.effect == 0.15 and c.pairs == need]
-    assert at_need.promote_rate >= 0.80, at_need  # at or above the planned 0.80
+    cells = {(c.effect, c.pairs): c for c in result.cells}
+    assert all(c.promote_rate <= 0.05 and c.lower_above_zero_rate <= 0.05
+               for (e, _), c in cells.items() if e == 0.0), cells
+    assert result.false_promote_rate <= 0.05
+    assert cells[0.15, need].lower_above_zero_rate >= 0.80  # what the power check sizes
+    assert 0.35 <= cells[0.15, need].promote_rate <= 0.65  # the mean test is a coin flip at exactly min_effect
+    assert cells[big, need].promote_rate >= 0.80
     assert result.required_pairs["0.15"] == need
-    again = calibrate(pairs, effects=(0.0, 0.15), pair_counts=(40, need), min_effect=0.15, band=0.0,
+    again = calibrate(pairs, effects=(0.0, 0.15, big), pair_counts=(40, need), min_effect=0.15,
                       replays=400, bootstrap_samples=600, seed=7)
     assert again == result  # a fixed seed replays exactly
 
@@ -221,17 +259,18 @@ def test_calibration_reaches_power_on_a_quiet_aa_with_many_failing_pairs():
     var = variance(pairs=44, discordant=6)
     assert pairs_needed(var.sd, 0.2) == 37
     need = required_pairs(var, 0.2)
-    result = calibrate(pairs, effects=(0.0, 0.2), pair_counts=(need,), min_effect=0.2, band=0.0, replays=400,
+    result = calibrate(pairs, effects=(0.0, 0.2), pair_counts=(need,), min_effect=0.2, replays=400,
                        bootstrap_samples=600, seed=3)
     assert result.false_promote_rate <= 0.05
-    assert [c.promote_rate for c in result.cells if c.effect == 0.2][0] >= 0.80
+    assert [c.lower_above_zero_rate for c in result.cells if c.effect == 0.2][0] >= 0.80
 
 
-def test_calibration_respects_the_noise_band():
+def test_calibration_promotes_only_gains_that_reach_min_effect():
     pairs = _synthetic_aa()
-    wide = calibrate(pairs, effects=(0.1,), pair_counts=(200,), min_effect=0.1, band=0.2, replays=200,
-                     bootstrap_samples=300)
-    assert wide.cells[0].promote_rate <= 0.05  # an effect inside the band is almost never promoted
+    small = calibrate(pairs, effects=(0.1,), pair_counts=(400,), min_effect=0.2, replays=200,
+                      bootstrap_samples=300)
+    cell = small.cells[0]
+    assert cell.lower_above_zero_rate >= 0.8 and cell.promote_rate <= 0.05  # real, but below min_effect
 
 
 def test_calibrate_cli_on_a_stored_aa(tmp_path, capsys):

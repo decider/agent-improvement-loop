@@ -6,7 +6,8 @@
 - **An A/A backs a later study** (A/B, integration or pilot) only when its first verdict was
   logged before that study's design was registered, on the same product revision and primary
   check, graded by the same graders, and its scenarios, at their versions, cover every
-  scenario of the later study.
+  scenario of the later study. An A/A whose interval excludes zero blocks every later
+  study that shares a scenario with it: the harness is not trustworthy there.
 
 "Same graders" means the same grader version (grader code, config, thresholds and judge
 models; ``improveloop.grading.grader_version``), read from the ``evaluator_registered``
@@ -58,13 +59,6 @@ def grader_version_of(store: Store, evaluator_version: str | None) -> str | None
     return None
 
 
-def aa_band(v: dict[str, Any]) -> float:
-    """The noise band an A/A verdict sets: the larger edge of its interval if it decided no_effect, else 0."""
-    if v.get("kind") != "aa" or v.get("decision") != "no_effect" or v.get("ci_low") is None:
-        return 0.0
-    return max(abs(v["ci_low"]), abs(v["ci_high"]))
-
-
 @dataclass(frozen=True)
 class Baseline:
     """The A/As that may back a study, in log order."""
@@ -74,13 +68,10 @@ class Baseline:
 
     @property
     def aa(self) -> dict[str, Any] | None:
-        """The A/A that sets the band and the variance: the latest covering no_effect A/A, else the latest."""
+        """The A/A whose spread sizes the study: the latest covering no_effect A/A, else the latest.
+        It is a calibration gate, not a hurdle: it sets no band on the study's mean."""
         settled = [v for v in self.covering if v["decision"] == "no_effect"]
         return (settled or self.covering or [None])[-1]
-
-    @property
-    def band(self) -> float:
-        return aa_band(self.aa) if self.aa else 0.0
 
 
 def find_baseline(store: Store, *, revision: str | None, check: str, scenarios: Collection[str],

@@ -131,25 +131,45 @@ def _small_win(req, arm):  # treatment wins 2 seeds in 10 (a fifth of pairs), lo
     return ("pass" if win else "fail"), 0.01, StopReason.completed
 
 
-def test_aa_noise_band_turns_small_differences_into_no_effect(tmp_path):
-    quiet = Store(tmp_path / "quiet_aa")
-    many = tuple(range(30))  # +0.2 needs 34 pairs once the spread under the effect counts
-    quiet_aa = aa_first(quiet, design(seeds=many))  # an A/A with no differences: a band of 0
-    assert quiet_aa.decision == "no_effect" and (quiet_aa.ci_low, quiet_aa.ci_high) == (0.0, 0.0)
-    run_study(quiet, design(seeds=many, min_effect=0.2), _small_win)
-    assert verdict(quiet, "st1").decision == "promote"
-
-    store = Store(tmp_path / "with_aa")
-    flips = {0: "treatment", 1: "control", 2: "treatment"}  # A/A: 6 of 20 pairs differ by chance, both ways
+def _noisy_aa(store):
+    """An A/A whose 20 pairs differ 6 times by chance, mostly toward treatment: its interval
+    includes zero, but its upper edge (the old noise band) is wide."""
+    flips = {0: "treatment", 1: "control", 2: "treatment"}
     run_study(store, design(study_id="aa1", kind="aa", seeds=SEEDS),
               lambda req, arm: ("pass" if flips.get(req.seed) == arm else "fail", 0.01, StopReason.completed))
     aa = verdict(store, "aa1")
     assert aa.decision == "no_effect" and aa.ci_low < 0 < aa.ci_high
-    run_study(store, design(seeds=SEEDS, min_effect=0.6), _small_win)  # min_effect beyond the band: powered
+    return aa
+
+
+def _quarter_win(req, arm):  # treatment wins 1 seed in 4, loses none: a gain of +0.25
+    win = req.seed % 4 == 0 and arm == "treatment"
+    return ("pass" if win else "fail"), 0.01, StopReason.completed
+
+
+def test_the_aa_sets_no_band_on_the_ab_mean(tmp_path):
+    """Round 2: an interval excluding zero with the mean at min_effect was no_effect, because the mean
+    sat inside the A/A's interval edge. The A/A is a calibration gate now, not a hurdle."""
+    store = Store(tmp_path)
+    aa = _noisy_aa(store)
+    seeds = tuple(range(40))  # 80 pairs; +0.25 needs 74 against this A/A
+    run_study(store, design(seeds=seeds, min_effect=0.25, sample_floor=1), _quarter_win)
     v = verdict(store, "st1")
-    assert v.noise_band == pytest.approx(max(abs(aa.ci_low), abs(aa.ci_high)))
-    assert v.ci_low > 0 and abs(v.mean_diff) <= v.noise_band
-    assert v.decision == "no_effect" and v.reasons == ("inside the A/A noise band",)
+    assert v.mean_diff == pytest.approx(0.25) and v.ci_low > 0
+    assert v.mean_diff <= max(abs(aa.ci_low), abs(aa.ci_high))  # inside the old band: it would have been no_effect
+    assert v.noise_band is None and v.pairs_required is not None and v.n >= v.pairs_required
+    assert v.decision == "promote" and v.power_baseline == "aa1"
+    assert v.decision_rule == "aa-gate-v2"
+
+
+def test_a_gain_below_min_effect_is_no_effect_even_when_the_interval_excludes_zero(tmp_path):
+    store = Store(tmp_path)
+    _noisy_aa(store)
+    seeds = tuple(range(40))
+    run_study(store, design(seeds=seeds, min_effect=0.26, sample_floor=1), _quarter_win)
+    v = verdict(store, "st1")
+    assert v.ci_low > 0 and v.ci_high >= 0.26 and v.mean_diff < 0.26
+    assert v.decision == "no_effect" and "below min_effect 0.26" in v.reasons[0]
 
 
 def test_aa_interval_excluding_zero_blocks_the_scope(tmp_path):
@@ -177,18 +197,17 @@ def test_ab_without_a_logged_aa_is_inconclusive(tmp_path):
 
 
 def test_aa_logged_after_the_ab_was_registered_does_not_count(tmp_path):
-    """Round 1: a later, quieter A/A would have shrunk the band and turned no_effect into promote."""
+    """A clean A/A logged after the A/B's registration cannot back it, and a later blocking A/A
+    cannot block it either."""
     store = Store(tmp_path)
-    flips = {0: "treatment", 1: "control", 2: "treatment"}
-    run_study(store, design(study_id="aa1", kind="aa", seeds=SEEDS),
-              lambda req, arm: ("pass" if flips.get(req.seed) == arm else "fail", 0.01, StopReason.completed))
-    verdict(store, "aa1")
-    run_study(store, design(seeds=SEEDS, min_effect=0.6), _small_win)
+    run_study(store, design(), treatment_wins)
     first = verdict(store, "st1")
-    assert first.decision == "no_effect" and first.power_baseline == "aa1"
-    run_study(store, design(study_id="aa2", kind="aa", seeds=SEEDS), no_difference)  # quiet: band 0
-    assert verdict(store, "aa2").decision == "no_effect"
-    assert compute_verdict(store, "st1").decision == "no_effect"  # aa2 is ignored
+    assert first.decision == "inconclusive" and "no_aa_baseline" in first.reasons
+    aa_first(store, design(study_id="aa2"))
+    assert compute_verdict(store, "st1").decision == "inconclusive"  # aa2 is ignored
+    run_study(store, design(study_id="aa3", kind="aa"), treatment_wins)  # a broken A/A, also too late
+    assert "aa_interval_excludes_zero" in verdict(store, "aa3").reasons
+    assert "aa_blocks_scope" not in compute_verdict(store, "st1").reasons
     assert verdict(store, "st1") == first and rechecks(store, "st1")[-1].matches
 
 
@@ -262,15 +281,17 @@ def test_verdict_below_the_power_requirement_is_preliminary(tmp_path):
     assert v.reasons == ("3 known pairs below the 4 the power check needs",)
 
 
-def test_min_effect_inside_the_band_is_preliminary_however_many_pairs(tmp_path):
+def test_a_wide_aa_no_longer_rules_out_a_min_effect(tmp_path):
+    """Under the band rule, min_effect 0.2 sat inside this A/A's band: preliminary however many pairs.
+    Now it only needs enough pairs."""
     store = Store(tmp_path)
-    flips = {0: "treatment", 1: "control", 2: "treatment"}
-    run_study(store, design(study_id="aa1", kind="aa", seeds=SEEDS),
-              lambda req, arm: ("pass" if flips.get(req.seed) == arm else "fail", 0.01, StopReason.completed))
-    assert verdict(store, "aa1").noise_band is None  # an A/A's own verdict sets no band on itself
+    aa = _noisy_aa(store)
+    assert max(abs(aa.ci_low), abs(aa.ci_high)) >= 0.2
+    assert aa.noise_band is None  # an A/A's own verdict sets no band on itself
     run_study(store, design(seeds=SEEDS, min_effect=0.2, sample_floor=1), treatment_wins)
     v = verdict(store, "st1")
-    assert v.decision == "preliminary" and v.pairs_required is None and "does not exceed" in v.reasons[0]
+    assert v.pairs_required is not None and v.n < v.pairs_required
+    assert v.decision == "preliminary" and v.reasons == (f"20 known pairs below the {v.pairs_required} the power check needs",)
 
 
 def test_pilot_needs_no_aa_and_is_capped_at_preliminary(tmp_path):
@@ -366,21 +387,67 @@ def test_check_guardrail(tmp_path):
 
 def test_decisions_follow_a_fixed_order():
     assert DECISIONS == ("inconclusive", "preliminary", "no_effect", "reject", "promote")
-    base = dict(kind="ab", problems=[], n=10, floor=5, mean=0.5, ci=(0.2, 0.8), band=0.0, min_effect=0.1,
+    base = dict(kind="ab", problems=[], n=10, floor=5, mean=0.5, ci=(0.2, 0.8), min_effect=0.1,
                 guardrails=[("cost_per_pair", "pass")])
     assert decide(**base)[0] == "promote"
     assert decide(**{**base, "guardrails": [("cost_per_pair", "fail")]})[0] == "reject"
-    assert decide(**{**base, "min_effect": 0.6})[0] == "promote"  # 0.6 lies inside the interval
+    assert decide(**{**base, "min_effect": 0.5})[0] == "promote"  # the mean reaches min_effect
+    assert decide(**{**base, "min_effect": 0.6})[0] == "no_effect"  # positive, but the mean is below min_effect
     assert decide(**{**base, "min_effect": 0.9})[0] == "reject"  # the whole interval lies below it
+    assert decide(**{**base, "mean": -0.5, "ci": (-0.8, -0.2)})[0] == "reject"  # treatment worse
     assert decide(**{**base, "power_floor": 11})[0] == "preliminary"
-    assert decide(**{**base, "power_problem": "min_effect inside the band"})[0] == "preliminary"
+    assert decide(**{**base, "power_problem": "no min_effect declared"})[0] == "preliminary"
     assert decide(**{**base, "kind": "pilot"})[0] == "preliminary"
     assert decide(**{**base, "kind": "pilot", "problems": ["treatment_not_exposed"]})[0] == "inconclusive"
-    assert decide(**{**base, "band": 0.6})[0] == "no_effect"
     assert decide(**{**base, "ci": (-0.1, 0.8)})[0] == "no_effect"
+    assert decide(**{**base, "ci": (0.0, 0.8)})[0] == "no_effect"  # the lower bound must be above zero
     assert decide(**{**base, "n": 3, "ci": (-0.1, 0.8)})[0] == "preliminary"
     assert decide(**{**base, "n": 3, "problems": ["treatment_not_exposed"]})[0] == "inconclusive"
     assert decide(**{**base, "guardrails": [("cost_per_pair", "unknown")]})[0] == "inconclusive"
+
+
+def test_round_2_numbers_under_the_rule():
+    """Round 2's A/B: +0.140, interval +0.070 to +0.219, 114 known pairs. At its registered min_effect
+    0.20 it stays no_effect (now because the mean is below 0.20, not because of a band); a design
+    with min_effect 0.10 would promote it."""
+    r2 = dict(kind="ab", problems=[], n=114, floor=60, mean=0.140, ci=(0.070, 0.219),
+              guardrails=[("cost_per_pair", "pass"), ("product:db_match", "pass")], power_floor=109)
+    decision, reasons = decide(**r2, min_effect=0.20)
+    assert decision == "no_effect" and "below min_effect 0.2" in reasons[0]
+    assert decide(**r2, min_effect=0.10)[0] == "promote"
+
+
+def _log_as_band_rule(path, **evidence):
+    """A store whose st1 verdict was logged by the band rule (no decision_rule field), optionally
+    with different evidence."""
+    store = Store(path)
+    aa_first(store, design())
+    _record_all(store, plan(store, design()))
+    fresh = compute_verdict(store, "st1")
+    old = {k: x for k, x in fresh.model_dump(mode="json").items() if k != "decision_rule"}
+    old.update(decision="no_effect", reasons=["inside the A/A noise band"], noise_band=1.0, **evidence)
+    store.add_finding({"kind": "verdict", "verdict_sha256": "0" * 64, "verdict": old})
+    return store
+
+
+def test_a_verdict_logged_under_the_band_rule_is_rechecked_on_its_evidence(tmp_path):
+    store = _log_as_band_rule(tmp_path / "same")
+    assert verdict(store, "st1").decision == "no_effect"  # the logged decision stands
+    check = rechecks(store, "st1")[-1]
+    assert check.rule_changed and check.matches and check.recomputed["decision"] == "promote"
+    other = _log_as_band_rule(tmp_path / "other", n=5)  # evidence that differs is still a mismatch
+    verdict(other, "st1")
+    check = rechecks(other, "st1")[-1]
+    assert check.rule_changed and not check.matches and set(check.mismatch) == {"n"}
+
+
+def test_study_verdict_cli_reports_a_rule_change_without_a_mismatch(tmp_path, capsys):
+    from improveloop.cli import main
+    store = _log_as_band_rule(tmp_path)
+    assert main(["study", "verdict", "st1", "--root", str(store.root)]) == 0
+    out = capsys.readouterr().out
+    assert "st1: no_effect" in out and "earlier decision rule" in out and "current rule gives promote" in out
+    assert "MISMATCH" not in out
 
 
 def test_bootstrap_interval_depends_on_its_seed():

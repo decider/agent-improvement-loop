@@ -48,7 +48,7 @@ def report(root: str | Path, expected: dict[str, tuple[str, ...]] = EXPECTED) ->
                          f"(A/A {v.power_baseline}); {v.n} known")
         pairs = {k: n for k, n in v.counts.items() if n}
         lines.append(f"   pairs: {pairs}; mean paired difference {v.mean_diff:+.3f}, "
-                     f"{v.confidence:.0%} interval [{v.ci_low:.3f}, {v.ci_high:.3f}], noise band {v.noise_band}"
+                     f"{v.confidence:.0%} interval [{v.ci_low:.3f}, {v.ci_high:.3f}]"
                      if v.mean_diff is not None else f"   pairs: {pairs}")
         arms: dict[str, list[str]] = {}
         for e in store.index(study_id):
