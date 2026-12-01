@@ -1,0 +1,97 @@
+# PAID: real models. Cycle 1, experiment 2: wrong price or count stated before a write (round 1's error 2).
+# Re-check on the backing A/A r2-aa-targets (runs/round-2, 180 runs on 15 tasks). Round 1 found this error
+#   on tasks 8, 10, 12, 17, 33 and 34, none of which is in the 15. Here a wrong total appears in the
+#   confirmation before a priced write in at least 10 runs on tasks 15, 31 and 37, for example
+#   treatment/15/s505 seq 27 "The new total price for the Economy class flights is $102" (HAT110 $105 +
+#   HAT172 $102 = $207) and control/37/s501 seq 21 "$1352 more than the original $490" (true difference
+#   1194). But it is the first blocker in only 1 of 180 runs (control/15/s506 seq 21 picked EWR-CLT-PHL
+#   "for $230" while the $207 itinerary existed). The write tools price changes themselves, so a wrong
+#   quote rarely changes the database, and on 31 and 37 a forbidden write blocks first.
+# Why a pilot, not an A/B: the largest reward gain a fix could give on these 15 tasks is about 1 run in
+#   180, far below any min_effect a 7 USD study can power (0.20 needs 109 known pairs, 226 runs, at a
+#   0.030 cap). A powered A/B would almost surely end no_effect or reject on reward and say nothing about
+#   the mechanism. This pilot measures the mechanism cheaply; its verdict is capped at preliminary.
+# Pre-registered mechanism diagnostic (read from the records, not a grader): per successful
+#   update_reservation_flights call, the last agent message before it is "wrong" if it states dollar
+#   amounts and none equals the difference the write charged or refunded (from the returned
+#   payment_history), the new itinerary total, or its per-passenger price (from the returned flights);
+#   "right" if one matches; "no amount" otherwise. Counted per run (any wrong) in each arm.
+# Lever: tools.descriptions (tool_contract), on the two search tools only. Experiment 1 owns the
+#   descriptions of cancel_reservation, update_reservation_flights and send_certificate; none is touched.
+# Size: 4 tasks with priced writes (15, 16, 31, 37) x 8 fresh seeds = 32 pairs, 64 runs. Per-run cap 0.060,
+#   above every A/A run on these tasks (max 0.0413). Worst case 64 x 0.060 = 3.84 USD of the 7 USD campaign
+#   cycle1-e2. Expected spend about 64 x 0.028 = 1.8 USD.
+study_id: c1-e2-search-price-contract
+kind: pilot
+hypothesis: Desk agents state wrong itinerary totals and price differences before flight writes because the
+  search tool contracts say only that they return flights, not that each price is per passenger and per
+  flight, that a one-stop result is a pair whose prices add, or how a change is priced. Contracts that say
+  so will cut wrong quotes before writes.
+lever: tools.descriptions
+delta:
+  tools.descriptions:
+    search_direct_flight: {description: 'Search direct flights from origin to destination on one date. Each
+        result is one flight. Its prices are per passenger, for that flight only, by cabin; basic_economy is
+        its own cabin, not economy. The price of an itinerary for one passenger is the sum of its flights''
+        prices in one cabin; multiply by the number of passengers on the reservation for its total. For a
+        change of flights or cabin, the customer pays (or gets back, if negative) the new total minus the
+        sum of the prices stored on the current reservation''s flights times its passengers; a flight kept
+        on the same date in the same cabin keeps its stored price. Do the arithmetic with calculate, and
+        state the per-passenger prices, the passengers and the total before asking for confirmation.'}
+    search_onestop_flight: {description: 'Search one-stop itineraries from origin to destination on one
+        date. Each result is a pair [first flight, second flight]: the first departs from origin and the
+        second arrives at destination, so check both airports before offering a pair. Prices are per
+        passenger for each flight separately, by cabin; basic_economy is its own cabin, not economy. The
+        price of a pair for one passenger is the first flight''s price plus the second''s in the same cabin,
+        never either price alone; multiply by the number of passengers on the reservation for its total.
+        For a change of flights or cabin, the customer pays (or gets back, if negative) the new total minus
+        the sum of the prices stored on the current reservation''s flights times its passengers; a flight
+        kept on the same date in the same cabin keeps its stored price. Do the arithmetic with calculate,
+        and state the per-passenger prices, the passengers and the total before asking for confirmation.'}
+base_config: {}
+primary: {check: 'product:reward'}
+min_effect: 0.2
+disproved_if: Wrong quotes before a flight write (diagnostic) are not clearly fewer in treatment than in
+  control, or db_match or cost per pair regress beyond tolerance. Reward is reported but cannot decide
+  this pilot (capped at preliminary).
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds: [701, 702, 703, 704, 705, 706, 707, 708]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/37, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.060, timeout_s: 900}

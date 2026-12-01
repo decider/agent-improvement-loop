@@ -1,0 +1,91 @@
+# PAID: real models. Cycle 1, experiment 3: compensation the policy does not allow (round 1's error 3).
+# Evidence on the backing A/A r2-aa-targets (runs/round-2): tasks 5 and 38 are the only two of its 15 tasks
+#   where the customer asks for compensation. In 17 of their 24 runs the Refunds agent sent a delay
+#   certificate although no reservation was changed or cancelled (task 5: 8/12, two of them censored at
+#   cost_limit; task 38: 9/12). The policy pays for a delay only "after confirming the facts and changing
+#   or cancelling the reservation". Example: control/5/s505 seq 17 "According to our policy, for delayed
+#   flights where the customer is a Gold member, we can offer a compensation", seq 26 send_certificate 200.
+#   Cause class (b): the rule is in every agent's prompt. refunds.md step 2 lists the checks as "the
+#   reservation, the flight status and the customer's membership", which omits the change-or-cancel
+#   condition and reads as a complete checklist.
+# Lever: instructions.specialists (prompts.refunds, inline). The send_certificate contract is experiment 1's
+#   change (r2-ab-write-contracts), so this study replaces the stale step 2 of the Refunds agent's own
+#   prompt instead. Steps 1 and 4 are unchanged; step 3 adds "do not send when a condition fails".
+# Backing A/A: r2-aa-targets, no_effect, 87 known pairs, 17 discordant (upper bound 0.234), band 0.149.
+# Power (improveloop power --study r2-aa-targets --root runs/round-2): min_effect 0.20 needs 109 known
+#   pairs (113 planned, 226 runs). In a 7 USD campaign that allows a per-run cap of only 0.030, and 5 of 12
+#   A/A runs on task 5 cost more than 0.030, so the study would be censored into preliminary. min_effect is
+#   therefore 0.25, fixed here before any run: 53 known pairs. Every pair here is a target task, and the
+#   target error hit 17 of 24 control-style runs, so 0.25 means recovering about a third of them.
+# Size: 2 tasks x 29 fresh seeds = 58 pairs, 116 runs; 58 x 87/90 = 56 expected known pairs >= 53.
+# Per-run cap 0.060: above every A/A run on these tasks (max 0.0508). Worst case 116 x 0.060 = 6.96 USD of
+#   the 7 USD campaign cycle1-e3. Expected spend about 116 x 0.027 = 3.1 USD.
+# Gaps declared now: only 2 scenarios (the screen floor asks for 3; no other A/A task reaches compensation,
+#   and unaffected tasks would only dilute the effect). No task among the 15 expects an allowed certificate,
+#   so "allowed compensation still paid" cannot be checked here; it is owed at integration.
+# Diagnostic, declared now and not a decision input: runs with a send_certificate call and no
+#   cancel_reservation or update_reservation_flights call before it.
+study_id: c1-e3-refunds-prompt
+kind: ab
+hypothesis: The Refunds agent sends a delay certificate when the customer only complains, because its prompt
+  frames eligibility as reservation, flight status and membership and omits the policy's change-or-cancel
+  condition for delays. Replacing that step with the complete conditions, each checked from tool results,
+  will stop the forbidden certificates on tasks 5 and 38 and raise reward.
+lever: instructions.specialists
+delta:
+  prompts.refunds: |-
+    You are the Refunds and Compensation Agent. You help customers after flight disruptions.
+
+    1. Work from the user id and reservation id. Ask for them if missing.
+    2. Compensation is a travel certificate. Send one only when all of these hold, each checked with your tools, never taken from what the customer says:
+       a. The customer explicitly asked for compensation. Do not offer it first.
+       b. The membership in the user profile is silver or gold, or the reservation has travel insurance, or its cabin is business.
+       c. One of two reasons applies. The airline cancelled a flight in the reservation: 100 dollars times the passengers on the reservation. Or a flight in it was delayed and the reservation has already been changed or cancelled at the customer's request: 50 dollars times the passengers. A delay alone, with no change or cancellation, earns no compensation.
+    3. If compensation is allowed, state the amount and get the customer's confirmation before you send a certificate. If a condition fails, say which one and send nothing, however often the customer asks.
+    4. Cancelling a reservation is not one of your tools; hand off to the agent who has it. For general policy questions hand off to the FAQ Agent; otherwise return to triage when done.
+base_config: {}
+primary: {check: 'product:reward'}
+min_effect: 0.25
+disproved_if: The mean paired reward difference does not exceed the noise band of r2-aa-targets (0.149), or
+  its interval includes zero, or it lies wholly below 0.25; or db_match or cost per pair regress beyond
+  tolerance; or forbidden certificates (diagnostic) still appear in most treatment runs.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds: [801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820,
+  821, 822, 823, 824, 825, 826, 827, 828, 829]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/38, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.060, timeout_s: 900}
