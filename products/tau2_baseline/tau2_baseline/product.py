@@ -60,12 +60,19 @@ def _short(text: str, limit: int = 2000) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+# Package modules that never run inside a run (study tooling, demos, command-line
+# entry points). Editing them must not change the product revision, or every
+# A/A baseline would be voided by a docs or demo edit.
+TOOLING_MODULES = frozenset({"__main__.py", "designs.py", "loop_demo.py", "demo.py", "baseline.py"})
+
+
 def files_sha256(root: Path, package: str = "tau2_baseline", extra: Iterable[str] = ()) -> str:
-    """Hash of the product's own files that affect a run: the package, any ``extra``
-    globs (relative to ``root``) and the levers file."""
+    """Hash of the product's own files that affect a run: the package (minus
+    ``TOOLING_MODULES``), any ``extra`` globs (relative to ``root``) and the levers file."""
     digest = hashlib.sha256()
     paths = sorted(p for p in (root / package).rglob("*")
-                   if p.is_file() and "__pycache__" not in p.parts and p.suffix in {".py", ".md", ".yaml", ".json"})
+                   if p.is_file() and "__pycache__" not in p.parts and p.suffix in {".py", ".md", ".yaml", ".json"}
+                   and not (p.parent == root / package and p.name in TOOLING_MODULES))
     for pattern in extra:
         paths += sorted(p for p in root.glob(pattern) if p.is_file() and "__pycache__" not in p.parts)
     paths.append(root / "levers.yaml")
