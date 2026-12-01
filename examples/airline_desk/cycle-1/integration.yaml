@@ -1,0 +1,120 @@
+# PAID: real models. Cycle 1 integration, under the no-harm rule (no-harm-v1, owner decision 2026-12-01):
+# the A/B already proved the gain on its targets; this checks the whole parent cohort for harm.
+# Bundles: c1-e3-refunds-prompt (promote, +0.672, interval +0.534 to +0.793, tasks 5 and 38).
+# Dropped this cycle, not bundled: c1-e2-search-price-contract (pilot, -0.200, harmful) and
+#   c1-e1-write-contracts-retest (no_effect, +0.052, interval -0.017 to +0.121).
+# Control: the current desk. Treatment: the current desk plus the E3 delta, unchanged.
+# Backing A/A: c1-aa-parent (same 24 tasks, same revision; no_effect, interval -0.121 to +0.099).
+# harm_margin 0.10: the largest loss across the cohort we accept for a fix that is proven on its targets.
+# min_effect 0.05: the expected gain across the cohort (0.67 x 2/24 = 0.056), used only for sizing.
+# Power (improveloop power --study c1-aa-parent --harm-margin 0.10 --min-effect 0.05): 135 known pairs.
+# Size: 24 tasks x 6 fresh seeds (1001-1006) = 144 pairs, 288 runs; about 137 known at the A/A's share.
+# Per-run cap 0.06 (the A/A's 95th percentile is 0.054). Worst case 288 x 0.06 = 17.28 USD, in its own
+#   campaign c1-integ2 (18 USD). Expected about 7.8 USD. The treatment arm is also the cycle-1 rerun that
+#   the cycle-2 census reads.
+study_id: c1-integration
+kind: integration
+hypothesis: 'The cycle-1 winner (c1-e3-refunds-prompt: the Refunds agent''s complete compensation conditions) does
+  not cost more than 0.10 reward across the 24-task parent cohort, and adds about 0.05 there (its +0.67 on 2 of
+  24 tasks).'
+levers:
+- instructions.specialists
+integrates:
+- c1-e3-refunds-prompt
+delta:
+  prompts.refunds: "You are the Refunds and Compensation Agent. You help customers after flight disruptions.\n\n\
+    1. Work from the user id and reservation id. Ask for them if missing.\n2. Compensation is a travel certificate.\
+    \ Send one only when all of these hold, each checked with your tools, never taken from what the customer says:\n\
+    \   a. The customer explicitly asked for compensation. Do not offer it first.\n   b. The membership in the user\
+    \ profile is silver or gold, or the reservation has travel insurance, or its cabin is business.\n   c. One of\
+    \ two reasons applies. The airline cancelled a flight in the reservation: 100 dollars times the passengers on\
+    \ the reservation. Or a flight in it was delayed and the reservation has already been changed or cancelled at\
+    \ the customer's request: 50 dollars times the passengers. A delay alone, with no change or cancellation, earns\
+    \ no compensation.\n3. If compensation is allowed, state the amount and get the customer's confirmation before\
+    \ you send a certificate. If a condition fails, say which one and send nothing, however often the customer asks.\n\
+    4. Cancelling a reservation is not one of your tools; hand off to the agent who has it. For general policy questions\
+    \ hand off to the FAQ Agent; otherwise return to triage when done."
+base_config: {}
+primary:
+  check: product:reward
+harm_margin: 0.1
+min_effect: 0.05
+disproved_if: The interval's lower bound is at or below -0.10 (a loss larger than the margin cannot be ruled out),
+  or its upper bound is below 0, or db_match or cost per pair regress beyond tolerance.
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds:
+- 1001
+- 1002
+- 1003
+- 1004
+- 1005
+- 1006
+parent_revision: CURRENT
+scenarios: &id001
+- id: tau2-airline/0
+  version: 1
+- id: tau2-airline/1
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/8
+  version: 1
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/10
+  version: 1
+- id: tau2-airline/12
+  version: 1
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/31
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/34
+  version: 1
+- id: tau2-airline/36
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/38
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/47
+  version: 1
+- id: tau2-airline/48
+  version: 1
+parent_scenarios: *id001
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.06
+  timeout_s: 900
