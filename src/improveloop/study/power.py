@@ -26,6 +26,13 @@ The verdict also needs the mean to reach ``min_effect``; a true effect of exactl
 meets that about half the time, and a true effect of about ``d + z_power * s / sqrt(n)``
 (``promoted_80``) is promoted with the planned power.
 
+An ``integration`` with a ``harm_margin`` (``h``) is a no-harm check: it promotes when the interval's
+lower bound is above ``-h``. It needs the pairs for that bound to clear ``-h`` with the planned power
+when the true effect is ``min_effect`` (``d``, the diluted gain expected across the parent cohort,
+0 or more), with the same spread ``s`` (taken at ``d``)::
+
+    n = ((z_{1-alpha/2} + z_power) * s / (h + d)) ** 2
+
 ``aa_pairs_for_check`` sizes an A/A as a calibration check: the pairs that bring its interval
 half-width to at most ``AA_HALF_WIDTH_SHARE`` of ``min_effect``.
 
@@ -97,6 +104,13 @@ def pairs_needed(sd: float, min_effect: float, *, alpha: float = ALPHA, power: f
     return max(2, math.ceil(((za + zp) * sd / min_effect) ** 2 - 1e-9))
 
 
+def integration_pairs_needed(sd: float, harm_margin: float, min_effect: float = 0.0, *, alpha: float = ALPHA,
+                             power: float = POWER) -> int | None:
+    """Known pairs that put the interval's lower bound above ``-harm_margin`` with the given power when the
+    true effect is ``min_effect``; None when ``harm_margin + min_effect <= 0``."""
+    return pairs_needed(sd, harm_margin + min_effect, alpha=alpha, power=power)
+
+
 def detectable_effect(sd: float, pairs: int, *, alpha: float = ALPHA, power: float = POWER) -> float:
     """The smallest effect ``pairs`` known pairs detect with the given power."""
     za, zp = z_values(alpha, power)
@@ -163,6 +177,31 @@ def required_pairs(var: Variance, effect: float, *, alpha: float = ALPHA, power:
     return pairs_needed(sizing_sd(var, effect), effect, alpha=alpha, power=power)
 
 
+def required_integration_pairs(var: Variance, harm_margin: float, min_effect: float = 0.0, *,
+                               alpha: float = ALPHA, power: float = POWER) -> int | None:
+    """Known pairs a no-harm integration needs against this A/A: the bound ``-harm_margin`` cleared with
+    the given power at a true effect of ``min_effect``, sized at the spread under that effect."""
+    return integration_pairs_needed(sizing_sd(var, min_effect), harm_margin, min_effect, alpha=alpha, power=power)
+
+
+def smallest_margin(var: Variance, pairs: int, min_effect: float = 0.0, *, alpha: float = ALPHA,
+                    power: float = POWER) -> float:
+    """The smallest harm margin ``pairs`` known pairs rule out with the given power at a true effect of
+    ``min_effect``: ``(z_{1-alpha/2} + z_power) * s / sqrt(pairs) - min_effect``, at least 0."""
+    return max(0.0, detectable_effect(sizing_sd(var, min_effect), pairs, alpha=alpha, power=power) - min_effect)
+
+
+def design_required_pairs(var: Variance, design: StudyDesign) -> int | None:
+    """Known pairs the power check needs for this design: the no-harm sizing for an integration with a
+    harm margin, else the A/B sizing."""
+    alpha = round(1 - design.confidence, 12)
+    if design.no_harm:
+        assert design.harm_margin is not None
+        return required_integration_pairs(var, design.harm_margin, design.min_effect, alpha=alpha,
+                                          power=design.power)
+    return required_pairs(var, design.min_effect, alpha=alpha, power=design.power)
+
+
 def smallest_detectable(var: Variance, pairs: int, *, alpha: float = ALPHA, power: float = POWER) -> float | None:
     """The smallest effect ``pairs`` known pairs detect against this A/A; None if not even 1.0."""
     def ok(d: float) -> bool:
@@ -223,6 +262,7 @@ class PowerCheck(_Model):
     alpha: float
     power: float
     planned_pairs: int
+    harm_margin: float | None = None  # a no-harm integration: sized to rule out a loss larger than this
     baseline: str | None = None  # the A/A study id
     sd: float | None = None
     required_pairs: int | None = None
@@ -238,6 +278,11 @@ class PowerCheck(_Model):
         if self.required_pairs is None:
             return "Power: " + ("; ".join(self.problems) or "not computed")
         cost = "unknown" if self.estimated_cost_usd is None else f"about ${self.estimated_cost_usd:.2f}"
+        if self.harm_margin is not None:
+            return (f"Power (no-harm): ruling out a loss larger than harm_margin {self.harm_margin:g} at an expected "
+                    f"gain of {self.min_effect:g} needs {self.required_pairs} known pairs (A/A {self.baseline}, sd "
+                    f"{self.sd:.3f}); the design plans {self.planned_pairs}, about {self.expected_known_pairs} known. "
+                    f"Cost at the required size: {cost}.")
         return (f"Power: min_effect {self.min_effect:g} needs {self.required_pairs} known pairs (A/A {self.baseline}, "
                 f"sd {self.sd:.3f}); the design plans {self.planned_pairs}, about "
                 f"{self.expected_known_pairs} known. Cost at the required size: {cost}.")
@@ -266,7 +311,7 @@ def check_power(store: Store, design: StudyDesign, *, grader_version: str | None
     """
     alpha, n_planned = alpha_of(design), planned_pairs(design)
     base = dict(study_id=design.study_id, kind=design.kind, min_effect=design.min_effect, alpha=alpha,
-                power=design.power, planned_pairs=n_planned)
+                power=design.power, planned_pairs=n_planned, harm_margin=design.harm_margin)
     if design.kind not in POWERED_KINDS:
         return PowerCheck(**base)
     keys = [scenario_key(s) for s in design.scenarios]
@@ -279,17 +324,20 @@ def check_power(store: Store, design: StudyDesign, *, grader_version: str | None
                         "fix setup or grading before an A/B")
     aa = found.aa
     if aa is None:
+        # The effect scale the study must resolve: min_effect, or harm_margin + min_effect for a no-harm check.
+        scale = design.min_effect + (design.harm_margin or 0.0) if design.no_harm else design.min_effect
+        margin_flag = f" --harm-margin {design.harm_margin:g}" if design.no_harm else ""
         problems.append(
             f"no matching A/A: first run a `kind: aa` design on product revision {design.parent_revision}, with the "
             f"same graders and primary check {design.primary.check}, over these {len(keys)} scenarios or a superset. "
-            f"Then `improveloop power --study AA_STUDY --min-effect {design.min_effect:g}` gives the pairs needed and "
-            f"their cost (unknown until the A/A has run). If the per-pair sd is near {ASSUMED_SD}, an A/A of about "
-            f"{aa_size_hint(design.min_effect, alpha)} pairs keeps its interval half-width near min_effect / 2, "
+            f"Then `improveloop power --study AA_STUDY --min-effect {design.min_effect:g}{margin_flag}` gives the "
+            f"pairs needed and their cost (unknown until the A/A has run). If the per-pair sd is near {ASSUMED_SD}, an "
+            f"A/A of about {aa_size_hint(scale, alpha)} pairs keeps its interval half-width near {scale:g} / 2, "
             "so it can catch a harness bias that large")
         return PowerCheck(**base, problems=tuple(problems))
     var = variance_of(aa)
     sd = sizing_sd(var, design.min_effect)
-    required = required_pairs(var, design.min_effect, alpha=alpha, power=design.power)
+    required = design_required_pairs(var, design)
     costs = run_costs(store, aa["study_id"])
     expected = math.floor(n_planned * var.known_share + 1e-9)
     estimated = None
@@ -300,6 +348,8 @@ def check_power(store: Store, design: StudyDesign, *, grader_version: str | None
                 suggested_max_cost_usd=costs.suggested_max_cost_usd)
     where = (f"alpha {alpha:g} two-sided, power {design.power:g}, per-pair sd {sd:.3f} under the effect, from A/A "
              f"{aa['study_id']} ({var.discordant}/{var.pairs} pairs discordant)")
+    target = (f"ruling out a loss larger than harm_margin {design.harm_margin:g} at an expected gain of "
+              f"{design.min_effect:g}" if design.no_harm else f"min_effect {design.min_effect:g}")
     if required is None:
         problems.append("no min_effect declared; power cannot be checked")
     elif expected < required:
@@ -307,7 +357,7 @@ def check_power(store: Store, design: StudyDesign, *, grader_version: str | None
         seeds = math.ceil(required / max(var.known_share, 1e-9) / per)
         cost = "unknown" if estimated is None else f"about ${estimated:.2f} ({costs.mean_usd:.4f} USD per run measured)"
         problems.append(
-            f"underpowered: min_effect {design.min_effect:g} needs {required} known pairs ({where}); the design plans "
+            f"underpowered: {target} needs {required} known pairs ({where}); the design plans "
             f"{n_planned} pairs, about {expected} known. Plan at least {math.ceil(required / max(var.known_share, 1e-9))} "
             f"pairs, for example {seeds} seeds on these {len(design.scenarios)} scenarios. Estimated cost: {cost}"
             + ("" if costs.suggested_max_cost_usd is None else
@@ -343,6 +393,17 @@ class PowerRow(_Model):
     aa_cost_usd: float | None  # cost of those A/A pairs
 
 
+class IntegrationRow(_Model):
+    """No-harm sizing for one harm margin and expected (diluted) gain."""
+
+    harm_margin: float
+    min_effect: float
+    sd: float
+    required_pairs: int | None
+    runs: int | None
+    estimated_cost_usd: float | None
+
+
 class PowerReport(_Model):
     variance: Variance
     alpha: float
@@ -353,6 +414,8 @@ class PowerReport(_Model):
     cost_per_run_usd: float | None = None
     aa_half_width_share: float = AA_HALF_WIDTH_SHARE
     aa_half_width: float | None = None  # this A/A's own interval half-width (normal approximation)
+    integration: tuple[IntegrationRow, ...] = ()  # no-harm sizing, when harm margins were given
+    smallest_margin: dict[str, float] = {}  # pairs -> smallest harm margin ruled out at the first expected gain
 
     def text(self) -> str:
         v = self.variance
@@ -383,6 +446,15 @@ class PowerReport(_Model):
             if r.aa_pairs_for_check is not None:
                 lines.append(f"  min_effect {r.min_effect:g}: half-width {share * r.min_effect:.3f} needs about "
                              f"{r.aa_pairs_for_check} A/A pairs, {usd(r.aa_cost_usd)}")
+        if self.integration:
+            lines.append("Integration (no-harm check: promote when the interval's lower bound is above -harm_margin), "
+                         "sized at the spread under the expected gain:")
+            for ir in self.integration:
+                lines.append(f"  harm_margin {ir.harm_margin:g}, expected gain {ir.min_effect:g} (sd {ir.sd:.3f}): "
+                             + (f"{ir.required_pairs} known pairs, {ir.runs} runs, {usd(ir.estimated_cost_usd)}"
+                                if ir.required_pairs is not None else "not computed"))
+            for pairs, h in self.smallest_margin.items():
+                lines.append(f"  {pairs} known pairs rule out a loss larger than {h:.3f}")
         if self.costs is not None:
             c = self.costs
             if c.mean_usd is None or c.p95_usd is None:
@@ -396,7 +468,9 @@ class PowerReport(_Model):
 
 def power_report(var: Variance, *, min_effects: Sequence[float], pairs: Sequence[int] = (), alpha: float = ALPHA,
                  power: float = POWER, costs: CostStats | None = None,
-                 cost_per_run_usd: float | None = None) -> PowerReport:
+                 cost_per_run_usd: float | None = None, harm_margins: Sequence[float] = ()) -> PowerReport:
+    """Sizing for each ``min_effect``; with ``harm_margins``, also the no-harm integration sizing for each
+    margin and expected gain (``min_effects`` then read as the diluted gains, 0 allowed)."""
     per_run = cost_per_run_usd if cost_per_run_usd is not None else (costs.mean_usd if costs else None)
     share = var.known_share or 1.0
     rows = []
@@ -414,5 +488,17 @@ def power_report(var: Variance, *, min_effects: Sequence[float], pairs: Sequence
                              aa_pairs_for_check=check, aa_cost_usd=cost(check)[1]))
     detectable = {str(n): None if (d := smallest_detectable(var, n, alpha=alpha, power=power)) is None
                   else round(d, 4) for n in pairs}
-    return PowerReport(variance=var, alpha=alpha, power=power, rows=tuple(rows), detectable=detectable, costs=costs,
-                       cost_per_run_usd=per_run, aa_half_width=aa_half_width(var.sd, var.pairs, alpha))
+    integration = []
+    for h in harm_margins:
+        for d in min_effects:
+            n = required_integration_pairs(var, h, d, alpha=alpha, power=power)
+            runs, usd = cost(n)
+            integration.append(IntegrationRow(harm_margin=h, min_effect=d, sd=sizing_sd(var, d), required_pairs=n,
+                                              runs=runs, estimated_cost_usd=usd))
+    margins = ({str(n): round(smallest_margin(var, n, min_effects[0] if min_effects else 0.0, alpha=alpha,
+                                              power=power), 4) for n in pairs} if harm_margins else {})
+    return PowerReport(variance=var, alpha=alpha, power=power, rows=tuple(r for r in rows if r.min_effect > 0 or
+                                                                          not harm_margins),
+                       detectable=detectable, costs=costs, cost_per_run_usd=per_run,
+                       aa_half_width=aa_half_width(var.sd, var.pairs, alpha), integration=tuple(integration),
+                       smallest_margin=margins)

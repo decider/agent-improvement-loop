@@ -2,7 +2,9 @@
 
 Promotion needs a cited integration verdict that decided ``promote`` on the
 current product revision over exactly the original (root) scenarios. Only each
-study's first logged verdict can be cited; a later recomputation cannot.
+study's first logged verdict can be cited; a later recomputation cannot. Since
+2026-12-01 that integration is a no-harm check of promoted A/Bs; the record names
+the A/B studies it integrated.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ class PromotionRecord(BaseModel):
     evaluator_version: str
     decider: str
     decided_at: str
+    integrates: tuple[str, ...] = ()  # the promoted A/B studies the cited integration bundled (since 2026-12-01)
 
 
 def promote(
@@ -52,7 +55,7 @@ def promote(
                                "over the original (root) scenarios")
     record = PromotionRecord(candidate_revision=candidate_revision, scope=scope, verdicts=tuple(verdicts),
                              product_revision=current_revision, evaluator_version=passing[-1].evaluator_version,
-                             decider=decider, decided_at=at or now())
+                             decider=decider, decided_at=at or now(), integrates=passing[-1].integrates)
     store.add_finding({"kind": FINDING, "promotion": record.model_dump(mode="json")})
     return record
 

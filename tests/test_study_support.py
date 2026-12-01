@@ -49,6 +49,8 @@ def design(**over: Any) -> StudyDesign:
     )
     if over.get("kind") == "aa":
         base.update(lever=None, delta={})
+    if over.get("kind") == "integration":  # a no-harm check of the promoted A/B st1, by default
+        base.update(lever=None, levers=("settings.agent",), harm_margin=0.2, integrates=("st1",))
     base.update(over)
     return StudyDesign(**base)
 
@@ -74,7 +76,8 @@ def run_study(store: Store, d: StudyDesign, outcome: Outcome, *, revision: str =
 def aa_first(store: Store, d: StudyDesign, outcome: Outcome | None = None, *, revision: str = "rev1") -> Any:
     """Run and decide an A/A over d's scenarios, so an A/B or integration verdict on d has a baseline."""
     from improveloop.study import verdict
-    aa = StudyDesign(**{**d.model_dump(), "study_id": f"aa-{d.study_id}", "kind": "aa", "lever": None, "delta": {}})
+    aa = StudyDesign(**{**d.model_dump(), "study_id": f"aa-{d.study_id}", "kind": "aa", "lever": None, "delta": {},
+                        "levers": (), "harm_margin": None, "integrates": ()})
     run_study(store, aa, outcome or no_difference, revision=revision)
     return verdict(store, aa.study_id)
 

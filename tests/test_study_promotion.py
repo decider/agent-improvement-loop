@@ -5,14 +5,23 @@ from improveloop.study import (
     PromotionRefused, evidence_class, exposures, is_exposed, log_exposure, promote, promotions, summarize_runs,
     verdict,
 )
+from improveloop import StopReason
 from test_study_support import HELD, S1, S2, aa_first, design, make_record, no_difference, run_study, treatment_wins
 
 ROOT = (S1, S2)
 
 
+def treatment_loses(req, arm):
+    return ("fail" if arm == "treatment" else "pass"), 0.01, StopReason.completed
+
+
 def integration(store, revision="rev1", outcome=treatment_wins, **over):
+    """A/A, then the A/B st1 (promoted), then the no-harm integration int1 that bundles it."""
     d = design(study_id="int1", kind="integration", parent_revision=revision, **over)
     aa_first(store, d, revision=revision)
+    ab = design(parent_revision=revision)
+    run_study(store, ab, treatment_wins, revision=revision)
+    assert verdict(store, "st1").decision == "promote"
     run_study(store, d, outcome, revision=revision)
     return verdict(store, "int1")
 
@@ -23,6 +32,7 @@ def test_promotion_records_the_decision(tmp_path):
     rec = promote(store, candidate_revision="cand9", scope="seat changes", verdicts=[v.sha256()],
                   current_revision="rev1", root_scenarios=ROOT, decider="lead", at="2026-01-02T00:00:00+00:00")
     assert (rec.product_revision, rec.evaluator_version, rec.decider) == ("rev1", "e1", "lead")
+    assert rec.integrates == ("st1",) and v.decision_rule == "no-harm-v1"
     assert promotions(store) == [rec]
 
 
@@ -35,8 +45,11 @@ def test_promotion_needs_a_passing_integration_verdict(tmp_path):
     with pytest.raises(PromotionRefused, match="integration"):
         promote(store, candidate_revision="c", scope="s", verdicts=[ab.sha256()], current_revision="rev1",
                 root_scenarios=ROOT, decider="lead")
-    flat = integration(Store(tmp_path / "flat"), outcome=no_difference)
-    assert flat.decision == "no_effect"
+    harmful = integration(Store(tmp_path / "harm"), outcome=treatment_loses)
+    assert harmful.decision == "reject"
+    with pytest.raises(PromotionRefused, match="integration"):
+        promote(Store(tmp_path / "harm"), candidate_revision="c", scope="s", verdicts=[harmful.sha256()],
+                current_revision="rev1", root_scenarios=ROOT, decider="lead")
 
 
 def test_promotion_needs_the_current_revision(tmp_path):
@@ -103,8 +116,8 @@ def test_a_second_study_on_a_used_heldout_scenario_is_development(tmp_path):
 
 def test_promotion_cites_only_a_study_first_verdict(tmp_path):
     store = Store(tmp_path)
-    first = integration(store, outcome=no_difference)
-    assert first.decision == "no_effect"
+    first = integration(store, outcome=treatment_loses)
+    assert first.decision == "reject"
     later = first.model_copy(update={"decision": "promote", "reasons": ("edited",)})
     store.add_finding({"kind": "verdict", "verdict_sha256": later.sha256(), "verdict": later.model_dump(mode="json")})
     with pytest.raises(PromotionRefused, match="first verdict"):

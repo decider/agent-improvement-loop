@@ -20,6 +20,7 @@ from .queue import ZERO, Amounts, Queue, QueueError, UnboundedCost, is_paid, wor
 from .queue.budget import fits
 from .store import Store
 from .study import StudyDesign, guardrail_problems, plan, summarize_study, verdict
+from .study.integration import integration_problems
 from .study.power import PowerCheck, check_power
 from .study.summary import SampleSummary
 from .study.verdict import Verdict
@@ -170,6 +171,10 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
     a matching A/A logged before it, and enough planned known pairs to detect ``min_effect`` at
     alpha 0.05 two-sided and power 0.80. There is no way to skip it; a ``pilot`` design is
     exempt and its verdict is capped at preliminary.
+
+    An ``integration`` design is refused unless every study it ``integrates`` has an official
+    ``promote`` A/B verdict on this revision and grader version, and its delta is exactly the union
+    of their deltas (``study.integration.integration_problems``).
     """
     store = Store(root)
     if design.parent_revision == CURRENT:
@@ -190,6 +195,9 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
     if not result.problems:
         todo = [r for r in requests if not store.has_record(r.run_id)]
         result.problems += budget_problems(queue, campaign, todo, max_usd=max_usd, max_calls=max_calls)
+        result.problems += integration_problems(
+            store, design, revision=design.parent_revision, grader_version=grader_version(project.graders),
+            evaluator_version=evaluator_version(project.graders, design.scenarios))
         result.power = check_power(store, design, grader_version=grader_version(project.graders),
                                    evaluator_version=evaluator_version(project.graders, design.scenarios))
         result.problems += list(result.power.problems)

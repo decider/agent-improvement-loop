@@ -27,7 +27,7 @@ POWER = 0.80  # chance of detecting min_effect; a design's power may only be hig
 LEGACY = "legacy"  # validation context for designs stored before min_effect was required
 # Fields added after designs were first stored: left out of the hash while at their default,
 # so a design stored earlier keeps its registered hash.
-_LATER_FIELDS = {"power": POWER}
+_LATER_FIELDS: dict[str, Any] = {"power": POWER, "harm_margin": None, "integrates": [], "levers": []}
 
 
 class _Strict(BaseModel):
@@ -68,13 +68,20 @@ class StudyDesign(_Strict):
     study_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     kind: Literal["ab", "aa", "integration", "pilot"] = "ab"
     hypothesis: str = Field(min_length=10)
-    lever: str | None = Field(default=None, description="The one lever changed; None for an A/A.")
+    lever: str | None = Field(default=None, description="The one lever changed by an ab or pilot; None for an A/A "
+                              "and for an integration, which names its levers in `levers`.")
+    levers: tuple[str, ...] = Field(default=(), description="integration only: every lever the bundled deltas change.")
     delta: dict[str, Any] = Field(default_factory=dict, description="Config the treatment changes.")
     base_config: dict[str, Any] = Field(default_factory=dict)
     primary: PrimaryMetric
     disproved_if: str = Field(min_length=5, description="The result that would disprove the hypothesis.")
-    min_effect: float = Field(default=0.0, ge=0, description="The smallest gain worth finding. Required (> 0) for "
-                              "ab and integration designs; it sizes the study, and an interval wholly below it rejects.")
+    min_effect: float = Field(default=0.0, ge=0, description="ab: the smallest gain worth finding (> 0); it sizes "
+                              "the study, and an interval wholly below it rejects. integration: the gain expected across "
+                              "the parent cohort from the bundled winners (>= 0; 0 sizes for no gain); it sizes only.")
+    harm_margin: float | None = Field(default=None, gt=0, description="integration only, required: the largest loss "
+                                      "in the primary metric across the parent cohort we accept.")
+    integrates: tuple[str, ...] = Field(default=(), description="integration only, required: the promoted A/B "
+                                        "studies whose deltas this bundles.")
     power: float = Field(default=POWER, ge=POWER, lt=1, description="Chance of detecting min_effect. Only stricter.")
     guardrails: tuple[Guardrail, ...]
     sample_floor: int = Field(ge=1)
@@ -92,18 +99,36 @@ class StudyDesign(_Strict):
 
     @model_validator(mode="after")
     def _rules(self, info: ValidationInfo) -> "StudyDesign":
-        if self.kind == "aa":
-            if self.delta or self.lever:
-                raise ValueError("an A/A design changes nothing: no lever and an empty delta")
-        elif not self.delta or not self.lever:
-            raise ValueError("an A/B, pilot or integration design names one lever and a non-empty delta")
         legacy = bool(info.context and info.context.get(LEGACY))
-        if self.kind in ("ab", "integration") and not legacy:
-            if self.min_effect <= 0:
-                raise ValueError("an A/B or integration design declares min_effect > 0, the smallest gain worth "
-                                 "finding; it sizes the study (use kind: pilot for an underpowered first look)")
-            if self.confidence < 1 - ALPHA - 1e-12:
-                raise ValueError(f"confidence may only be stricter than {1 - ALPHA:g} for an A/B or integration design")
+        if self.kind == "aa":
+            if self.delta or self.lever or self.levers:
+                raise ValueError("an A/A design changes nothing: no lever and an empty delta")
+        elif not self.delta:
+            raise ValueError("an A/B or pilot design names one lever and a non-empty delta; an integration names "
+                             "its levers and a non-empty delta")
+        elif self.kind == "integration":
+            # Integration designs stored before 2026-12-01 named one `lever`, like an A/B.
+            if not (self.levers or (legacy and self.lever)) or (self.levers and self.lever):
+                raise ValueError("an integration design names its levers in `levers` (one or more), not `lever`")
+        elif not self.lever or self.levers:
+            raise ValueError("an A/B or pilot design names one `lever`; only an integration may name several")
+        if len(set(self.levers)) != len(self.levers):
+            raise ValueError("levers must be unique")
+        if self.kind != "integration" and (self.harm_margin is not None or self.integrates):
+            raise ValueError("harm_margin and integrates belong to integration designs only")
+        if self.kind == "ab" and not legacy and self.min_effect <= 0:
+            raise ValueError("an A/B design declares min_effect > 0, the smallest gain worth finding; it sizes "
+                             "the study (use kind: pilot for an underpowered first look)")
+        if self.kind == "integration" and not legacy:
+            if self.harm_margin is None:
+                raise ValueError("an integration design declares harm_margin > 0, the largest loss across the "
+                                 "parent cohort it accepts")
+            if not self.integrates:
+                raise ValueError("an integration design lists in `integrates` the promoted A/B studies it bundles")
+        if len(set(self.integrates)) != len(self.integrates) or self.study_id in self.integrates:
+            raise ValueError("integrates lists other studies, each once")
+        if self.kind in ("ab", "integration") and not legacy and self.confidence < 1 - ALPHA - 1e-12:
+            raise ValueError(f"confidence may only be stricter than {1 - ALPHA:g} for an A/B or integration design")
         if COST_PER_PAIR not in {g.metric for g in self.guardrails}:
             raise ValueError(f"guardrails must include {COST_PER_PAIR}")
         keys = [scenario_key(s) for s in self.scenarios]
@@ -112,6 +137,17 @@ class StudyDesign(_Strict):
         if self.kind == "integration" and set(keys) != {scenario_key(s) for s in self.parent_scenarios}:
             raise ValueError("an integration design runs exactly the original (root) scenarios")
         return self
+
+    @property
+    def lever_ids(self) -> tuple[str, ...]:
+        """The levers the delta may change: ``levers`` for an integration, else ``lever`` (none for an A/A)."""
+        return self.levers or ((self.lever,) if self.lever else ())
+
+    @property
+    def no_harm(self) -> bool:
+        """Whether the no-harm rule decides this study: an integration with a harm margin. An integration
+        registered before 2026-12-01 has none and keeps the A/B rule it was registered under."""
+        return self.kind == "integration" and self.harm_margin is not None
 
     def sha256(self) -> str:
         data = self.model_dump(mode="json")
@@ -124,13 +160,21 @@ class StudyDesign(_Strict):
         return dict(self.base_config) if arm == "control" else {**self.base_config, **self.delta}
 
     def check_levers(self, manifest: LeverManifest) -> list[str]:
-        """Problems with the delta against a levers file: unknown lever, keys outside it, pinned models."""
-        if self.lever is None:
+        """Problems with the delta against a levers file: unknown levers, keys outside every named lever,
+        a named lever the delta does not use (integration), pinned models."""
+        if not self.lever_ids:
             return []
-        lever = next((lv for lv in manifest.levers if lv.id == self.lever), None)
-        if lever is None:
-            return [f"unknown lever {self.lever}"]
-        problems = [f"{k} is not a config key of {lever.id}" for k in self.delta if k not in lever.config_keys]
+        known = {lv.id: lv for lv in manifest.levers}
+        problems = [f"unknown lever {lid}" for lid in self.lever_ids if lid not in known]
+        named = [known[lid] for lid in self.lever_ids if lid in known]
+        if problems and not named:
+            return problems
+        names = " or ".join(lv.id for lv in named)
+        problems += [f"{k} is not a config key of {names}" for k in self.delta
+                     if not any(k in lv.config_keys for lv in named)]
+        if len(self.lever_ids) > 1:
+            problems += [f"lever {lv.id} is named but no delta key sets it" for lv in named
+                         if not any(k in lv.config_keys for k in self.delta)]
         problems += [f"{k} sets a pinned model" for k in self.delta if k.startswith("model.") and k[6:] in manifest.model_pins]
         return problems
 

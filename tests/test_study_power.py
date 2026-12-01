@@ -96,10 +96,14 @@ def _ab(**over):
     return support_design(**over).model_dump(mode="json")
 
 
-def test_ab_and_integration_designs_must_declare_min_effect():
-    for kind in ("ab", "integration"):
-        with pytest.raises(ValueError, match="min_effect > 0"):
-            StudyDesign.model_validate(_ab(kind=kind, min_effect=0.0))
+def test_ab_designs_must_declare_min_effect_and_integrations_a_harm_margin():
+    with pytest.raises(ValueError, match="min_effect > 0"):
+        StudyDesign.model_validate(_ab(kind="ab", min_effect=0.0))
+    # An integration's min_effect is the diluted gain it expects across the cohort: 0 sizes for no gain.
+    integ = _ab(study_id="int1", kind="integration", min_effect=0.0)
+    assert StudyDesign.model_validate(integ).min_effect == 0.0
+    with pytest.raises(ValueError, match="harm_margin > 0"):
+        StudyDesign.model_validate({**integ, "harm_margin": None})
     assert StudyDesign.model_validate(_ab(kind="pilot", min_effect=0.0)).kind == "pilot"
     assert support_design(kind="aa", min_effect=0.0).kind == "aa"
 
@@ -115,7 +119,8 @@ def test_a_design_may_only_make_alpha_and_power_stricter():
 def test_designs_stored_before_the_power_field_keep_their_hash(tmp_path):
     d = support_design()
     data = d.model_dump(mode="json")
-    data.pop("power")
+    for later in ("power", "harm_margin", "integrates", "levers"):  # fields added later, at their defaults
+        data.pop(later)
     assert d.sha256() == canonical_sha256(data)
     assert support_design(power=0.9).sha256() != d.sha256()
     store = Store(tmp_path)  # a design stored by an older version, with no min_effect

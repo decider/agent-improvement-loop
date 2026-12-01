@@ -4,8 +4,9 @@
                           [--changed-from GIT_REF]   (parent_revision: CURRENT is filled from the product)
     improveloop study verdict STUDY --root runs/   (the first logged verdict stands; later calls recheck it)
     improveloop power (--study AA_STUDY --root runs/ | --pass-rate P | --discordance Q | --sd S)
-                      [--min-effect D ...] [--pairs N ...] [--cost-per-run USD]
+                      [--min-effect D ...] [--pairs N ...] [--cost-per-run USD] [--harm-margin H ...]
     improveloop calibrate AA_STUDY --root runs/ [--effects D ...] [--pairs N ...] [--min-effect D] [--seed 0]
+                          [--harm-margin H]   (replays the no-harm integration rule)
     improveloop summary STUDY --root runs/
     improveloop review (--study STUDY | RUN_ID ...) --root runs/ --out DIR
     improveloop census register SPEC.yaml --root runs/
@@ -106,15 +107,24 @@ def cmd_power(args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 1
     pairs = args.pairs or ([var.pairs] if var.pairs else [])
-    report = power_report(var, min_effects=args.min_effect, pairs=pairs, alpha=alpha, power=power, costs=costs,
-                          cost_per_run_usd=args.cost_per_run)
+    margins = args.harm_margin or []
+    if any(h <= 0 for h in margins):
+        print("--harm-margin must be above 0", file=sys.stderr)
+        return 1
+    # With a harm margin, --min-effect is the diluted gain expected across the cohort (default 0: no gain).
+    effects = args.min_effect if args.min_effect is not None else ([0.0] if margins else [0.10, 0.15, 0.20])
+    report = power_report(var, min_effects=effects, pairs=pairs, alpha=alpha, power=power, costs=costs,
+                          cost_per_run_usd=args.cost_per_run, harm_margins=margins)
     _print(args, report.text(), report.model_dump(mode="json"))
     return 0
 
 
 def cmd_calibrate(args: argparse.Namespace) -> int:
     kw: dict[str, Any] = {"effects": args.effects, "replays": args.replays, "bootstrap_samples": args.bootstrap_samples,
-                          "seed": args.seed}
+                          "seed": args.seed, "harm_margin": args.harm_margin}
+    if args.harm_margin is not None and args.harm_margin <= 0:
+        print("--harm-margin must be above 0", file=sys.stderr)
+        return 1
     if args.pairs:
         kw["pair_counts"] = args.pairs
     try:
@@ -204,7 +214,11 @@ def parser() -> argparse.ArgumentParser:
     pw.add_argument("--discordance", type=float, help="share of pairs whose arms differ")
     pw.add_argument("--sd", type=float, help="standard deviation of the per-pair differences")
     pw.add_argument("--aa-pairs", type=int, help="pairs behind --discordance or --sd (applies the discordance floor)")
-    pw.add_argument("--min-effect", type=float, nargs="+", default=[0.10, 0.15, 0.20])
+    pw.add_argument("--min-effect", type=float, nargs="+",
+                    help="smallest gain worth finding (default 0.1 0.15 0.2); with --harm-margin, the diluted gain "
+                    "expected across the parent cohort (default 0)")
+    pw.add_argument("--harm-margin", type=float, nargs="+",
+                    help="also size a no-harm integration that rules out a loss larger than this")
     pw.add_argument("--pairs", type=int, nargs="+", help="known pairs to report the smallest detectable effect for")
     pw.add_argument("--cost-per-run", type=float, help="USD per run (default: the study's measured mean)")
     pw.set_defaults(fn=cmd_power)
@@ -214,7 +228,9 @@ def parser() -> argparse.ArgumentParser:
     cal.add_argument("--root", default="runs")
     cal.add_argument("--effects", type=float, nargs="+", default=[0.0, 0.05, 0.10, 0.15, 0.20])
     cal.add_argument("--pairs", type=int, nargs="+", help="known pairs per replay (default: around the power need)")
-    cal.add_argument("--min-effect", type=float, default=0.10)
+    cal.add_argument("--min-effect", type=float, default=0.10,
+                     help="A/B: the smallest gain worth having; with --harm-margin: the expected diluted gain")
+    cal.add_argument("--harm-margin", type=float, help="replay the no-harm integration rule with this margin")
     cal.add_argument("--replays", type=int, default=400)
     cal.add_argument("--bootstrap-samples", type=int, default=1000)
     cal.add_argument("--seed", type=int, default=0)

@@ -18,6 +18,12 @@ zero blocks its scope, but the A/A sets no band on the A/B mean (the paired inte
 carries the noise). Promote when the interval's lower bound is above zero, the mean is at least
 ``min_effect`` and every guardrail passes; reject when a guardrail fails or the whole interval
 lies below ``min_effect``; otherwise no_effect.
+
+An integration with a ``harm_margin`` is a no-harm check (``NO_HARM_RULE``, since 2026-12-01): the A/B
+proved the gain on its targets, so the integration only rules out harm across the parent cohort. After
+the same inconclusive and preliminary tests (it still needs a matching A/A and the power check): reject
+when a guardrail fails or the whole interval lies below zero; promote when the interval's lower bound is
+above ``-harm_margin``; otherwise no_effect (a loss larger than ``harm_margin`` cannot be ruled out).
 """
 
 from __future__ import annotations
@@ -38,7 +44,8 @@ from . import heldout
 from .baseline import AA_BLOCK, FINDING, INTERIM, RECHECK, find_baseline, first_verdicts, grader_version_of, registered_at
 from .design import ARMS, COST_PER_PAIR, StudyDesign, load_design
 from .evidence import load_runs, now, numeric, one_revision, passed, pick_checks, run_cost, scenario_key
-from .power import required_pairs, variance_of
+from .integration import integration_problems
+from .power import design_required_pairs, variance_of
 
 Decision = Literal["inconclusive", "preliminary", "no_effect", "reject", "promote"]
 DECISIONS: tuple[Decision, ...] = ("inconclusive", "preliminary", "no_effect", "reject", "promote")
@@ -50,6 +57,13 @@ DECIDING_KINDS = ("ab", "integration")  # kinds whose verdict needs an A/A and t
 # The rule that turns evidence into a decision. A verdict logged under another rule (or none: before
 # 2026-12-01 an A/A noise band also had to be cleared) is rechecked on its evidence only.
 DECISION_RULE = "aa-gate-v2"
+NO_HARM_RULE = "no-harm-v1"  # integrations with a harm_margin, since 2026-12-01
+NO_HARM_LOSS = "could not rule out a loss larger than harm_margin"
+
+
+def rule_of(design: StudyDesign) -> str:
+    """The decision rule a design's verdict is decided and recorded under."""
+    return NO_HARM_RULE if design.no_harm else DECISION_RULE
 
 
 class _Strict(BaseModel):
@@ -97,6 +111,9 @@ class Verdict(_Strict):
     diff_sd: float | None = None  # sample standard deviation of the per-pair differences
     interim: bool = False  # computed while pairs were pending: never logged as the study's verdict
     decision_rule: str | None = None  # DECISION_RULE when logged; None: the earlier rule with the A/A band
+    # Added with the no-harm integration rule (2026-12-01); None and () in other verdicts.
+    harm_margin: float | None = None
+    integrates: tuple[str, ...] = ()
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -115,9 +132,12 @@ def bootstrap_ci(diffs: Sequence[float], *, confidence: float, samples: int, see
 def decide(
     *, kind: str, problems: Sequence[str], n: int, floor: int, mean: float | None,
     ci: tuple[float, float] | None, min_effect: float, guardrails: Sequence[tuple[str, str]],
-    power_floor: int | None = None, power_problem: str | None = None,
+    power_floor: int | None = None, power_problem: str | None = None, harm_margin: float | None = None,
 ) -> tuple[Decision, list[str]]:
     """The fixed order of tests. Returns the decision and its reasons.
+
+    An ``integration`` with ``harm_margin`` is decided by the no-harm rule (``_no_harm``) after the
+    same inconclusive and preliminary tests.
 
     ``power_floor`` (known pairs the power check needs) raises the floor; ``power_problem``
     (no min_effect) makes it preliminary. A ``pilot`` never goes past preliminary. The A/A
@@ -140,6 +160,8 @@ def decide(
         return "preliminary", [power_problem]
     if power_floor is not None and n < power_floor:
         return "preliminary", [f"{n} known pairs below the {power_floor} the power check needs"]
+    if kind == "integration" and harm_margin is not None:
+        return _no_harm(ci=ci, harm_margin=harm_margin, guardrails=guardrails)
     decision, why = _rule(kind=kind, mean=mean, ci=ci, min_effect=min_effect, guardrails=guardrails)
     if kind == "pilot":
         return "preliminary", [f"{PILOT_CAP} (the rule alone gives {decision})", *why]
@@ -161,6 +183,22 @@ def _rule(*, kind: str, mean: float, ci: tuple[float, float], min_effect: float,
     if mean < min_effect:
         return "no_effect", [f"the interval excludes zero but the mean {mean:+.3f} is below min_effect {min_effect:g}"]
     return "promote", ["the interval's lower bound is above zero and the mean reaches min_effect; guardrails pass"]
+
+
+def _no_harm(*, ci: tuple[float, float], harm_margin: float,
+             guardrails: Sequence[tuple[str, str]]) -> tuple[Decision, list[str]]:
+    """reject if a guardrail fails or the whole interval lies below zero (the bundle hurts); promote if
+    the interval's lower bound is above -harm_margin; otherwise no_effect."""
+    failed = [f"guardrail_failed:{m}" for m, s in guardrails if s == "fail"]
+    worse = ci[1] < 0
+    if failed or worse:
+        return "reject", failed + ([f"the bundle makes the primary metric worse: the whole interval lies below "
+                                    f"zero (upper bound {ci[1]:+.3f})"] if worse else [])
+    if ci[0] > -harm_margin:
+        return "promote", [f"no loss larger than harm_margin {harm_margin:g}: the interval's lower bound "
+                           f"{ci[0]:+.3f} is above {-harm_margin:+g}; guardrails pass"]
+    return "no_effect", [f"{NO_HARM_LOSS} {harm_margin:g}: the interval's lower bound {ci[0]:+.3f} is at or below "
+                         f"{-harm_margin:+g}"]
 
 
 def _pair_state(c: RunRecord | None, t: RunRecord | None, cp: bool | None, tp: bool | None) -> str:
@@ -322,10 +360,13 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         aa = found.aa
         if aa is not None:
             baseline_id = aa["study_id"]
-            required = required_pairs(variance_of(aa), design.min_effect,
-                                      alpha=round(1 - design.confidence, 12), power=design.power)
+            required = design_required_pairs(variance_of(aa), design)
             if design.kind in DECIDING_KINDS and required is None:
                 power_problem = "no min_effect declared; power cannot be checked"
+    # The registration checks of an integration, again at verdict time: a bundle of unpromoted or
+    # mismatched studies is never decided.
+    problems += integration_problems(store, design, revision=revision, grader_version=grader_version,
+                                     evaluator_version=version)
 
     mean = statistics.fmean(diffs) if diffs else None
     ci = bootstrap_ci(diffs, confidence=design.confidence, samples=design.bootstrap_samples, seed=design.bootstrap_seed)
@@ -333,7 +374,7 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
                                floor=design.sample_floor, mean=mean, ci=ci,
                                min_effect=design.min_effect, guardrails=[(g.metric, g.status) for g in ev.guardrails],
                                power_floor=required if design.kind in DECIDING_KINDS else None,
-                               power_problem=power_problem)
+                               power_problem=power_problem, harm_margin=design.harm_margin)
     classes = {heldout.evidence_class(store, r.scenario, rid) for rid, r in ev.records.items()}
     return Verdict(
         study_id=study_id, design_sha256=design.sha256(), kind=design.kind, decision=decision,
@@ -347,7 +388,8 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         grader_version=grader_version, min_effect=design.min_effect, power=design.power,
         pairs_required=required, power_baseline=baseline_id, discordant=sum(1 for d in diffs if d),
         diff_sd=statistics.stdev(diffs) if len(diffs) > 1 else (0.0 if diffs else None),
-        interim=ev.counts["pending"] > 0, decision_rule=DECISION_RULE,
+        interim=ev.counts["pending"] > 0, decision_rule=rule_of(design),
+        harm_margin=design.harm_margin, integrates=design.integrates,
     )
 
 

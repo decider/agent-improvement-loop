@@ -19,6 +19,12 @@ a percentile bootstrap of the mean difference with the same resampling distribut
 ``verdict.bootstrap_ci`` (differences of -1, 0 or +1, so it draws the resampled counts directly),
 so the numbers match the rule in distribution, not bit for bit. Guardrails are taken as passing
 and the floor as met, so the rates measure the statistical test alone. No model call, no spend.
+
+With ``harm_margin`` it replays the no-harm integration rule instead (promote when the interval's
+lower bound is above ``-harm_margin``). A negative effect turns passing treatment outcomes into
+failures. The false-pass rate is the promote rate at a true effect of ``-harm_margin`` or lower (it
+should stay near alpha / 2, 2.5%); at a true effect of ``min_effect`` (the diluted gain expected) and
+the pairs the check asks for, the promote rate should reach the planned power.
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ..store import Store
 from .design import POWER, load_design
-from .power import required_pairs, sizing_sd, variance
+from .power import required_integration_pairs, required_pairs, sizing_sd, variance
 from .verdict import decide, paired_outcomes
 
 DEFAULT_EFFECTS = (0.0, 0.05, 0.10, 0.15, 0.20)
@@ -66,9 +72,16 @@ class Calibration(_Model):
     seed: int
     bootstrap_samples: int
     cells: tuple[Cell, ...]
+    harm_margin: float | None = None  # set: the no-harm integration rule was replayed
+    integration_pairs: int | None = None  # known pairs the no-harm power check asks for at min_effect
 
     @property
     def false_promote_rate(self) -> float | None:
+        """A/B rule: the promote rate at zero effect. No-harm rule: the highest promote rate at a true
+        effect of -harm_margin or lower (a false pass)."""
+        if self.harm_margin is not None:
+            harmful = [c.promote_rate for c in self.cells if c.effect <= -self.harm_margin + 1e-12]
+            return max(harmful) if harmful else None
         zero = [c.promote_rate for c in self.cells if c.effect == 0]
         return max(zero) if zero else None
 
@@ -78,7 +91,10 @@ class Calibration(_Model):
                  f"Rule: confidence {self.confidence:g}, min_effect {self.min_effect:g}; seed {self.seed}, "
                  f"{self.cells[0].replays if self.cells else 0} replays per cell, {self.bootstrap_samples} bootstrap "
                  "samples each.",
-                 f"False-promote rate at zero effect: {self.false_promote_rate}",
+                 (f"False-promote rate at zero effect: {self.false_promote_rate}" if self.harm_margin is None else
+                  f"No-harm rule, harm_margin {self.harm_margin:g}: the check asks for {self.integration_pairs} known "
+                  f"pairs at an expected gain of {self.min_effect:g}. False-pass rate at a true effect of "
+                  f"-{self.harm_margin:g} or lower: {self.false_promote_rate}"),
                  "Promote rate by effect (rows) and known pairs (columns):"]
         pairs = sorted({c.pairs for c in self.cells})
         lines.append("  effect  needs | " + " ".join(f"{n:>6}" for n in pairs))
@@ -112,8 +128,10 @@ def _interval(n: int, up: int, down: int, *, samples: int, confidence: float,
 def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = DEFAULT_EFFECTS,
               pair_counts: Sequence[int] | None = None, min_effect: float = 0.1,
               confidence: float = 0.95, power: float = POWER, replays: int = DEFAULT_REPLAYS,
-              bootstrap_samples: int = DEFAULT_BOOTSTRAP, seed: int = 0, source: str | None = None) -> Calibration:
-    """Replay the decision rule on resampled A/A pairs with injected effects. Deterministic for a seed."""
+              bootstrap_samples: int = DEFAULT_BOOTSTRAP, seed: int = 0, source: str | None = None,
+              harm_margin: float | None = None) -> Calibration:
+    """Replay the decision rule on resampled A/A pairs with injected effects. Deterministic for a seed.
+    With ``harm_margin``, replay the no-harm integration rule."""
     if not pairs:
         raise ValueError("no A/A pairs to resample")
     n_aa = len(pairs)
@@ -122,15 +140,22 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
     var = variance(pairs=n_aa, discordant=discordant, mean=mean_aa, source=source)
     t_fail = sum((not c) + (not t) for c, t in pairs) / (2 * n_aa)  # either arm, as arms are swapped
     alpha = round(1 - confidence, 12)
-    need = {f"{d:g}": required_pairs(var, d, alpha=alpha, power=power) if d > 0 else None for d in effects}
+    kind = "ab" if harm_margin is None else "integration"
+    integ = (None if harm_margin is None else
+             required_integration_pairs(var, harm_margin, min_effect, alpha=alpha, power=power))
+    need = ({} if harm_margin is not None else
+            {f"{d:g}": required_pairs(var, d, alpha=alpha, power=power) if d > 0 else None for d in effects})
     if pair_counts is None:
-        base = required_pairs(var, min_effect, alpha=alpha, power=power) or n_aa
+        base = (integ if harm_margin is not None else required_pairs(var, min_effect, alpha=alpha, power=power)) or n_aa
         pair_counts = sorted({n_aa, max(2, base // 2), base, base * 2})
     cells = []
     for effect in effects:
         if effect > t_fail:
             raise ValueError(f"effect {effect:g} is larger than the A/A's treatment failure rate {t_fail:.3f}")
-        flip = effect / t_fail if t_fail else 0.0
+        if -effect > 1 - t_fail:
+            raise ValueError(f"effect {effect:g} is larger in size than the A/A's pass rate {1 - t_fail:.3f}")
+        flip = effect / t_fail if t_fail and effect > 0 else 0.0
+        drop = -effect / (1 - t_fail) if effect < 0 else 0.0  # a loss: passing treatments turned into failures
         for n in pair_counts:
             rng = random.Random(f"{seed}:{effect:g}:{n}")
             tally = {"promote": 0, "reject": 0, "no_effect": 0}
@@ -141,14 +166,16 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
                     c, t = pairs[rng.randrange(n_aa)]
                     if rng.random() < 0.5:  # an A/A's arms are exchangeable: swapping centres zero effect at 0
                         c, t = t, c
-                    if not t and rng.random() < flip:
+                    if not t and rng.random() < flip:  # (draws as before, so A/B replays are unchanged)
                         t = True
+                    elif t and drop and rng.random() < drop:
+                        t = False
                     up += t and not c
                     down += c and not t
                 ci = _interval(n, up, down, samples=bootstrap_samples, confidence=confidence, rng=rng)
                 lower += ci[0] > 0
-                decision, _ = decide(kind="ab", problems=[], n=n, floor=1, mean=(up - down) / n, ci=ci,
-                                     min_effect=min_effect, guardrails=[])
+                decision, _ = decide(kind=kind, problems=[], n=n, floor=1, mean=(up - down) / n, ci=ci,
+                                     min_effect=min_effect, guardrails=[], harm_margin=harm_margin)
                 if decision in tally:
                     tally[decision] += 1
             cells.append(Cell(effect=effect, pairs=n, replays=replays, promote_rate=tally["promote"] / replays,
@@ -156,7 +183,8 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
     return Calibration(source=source, aa_pairs=n_aa, discordant=discordant, treatment_pass_rate=1 - t_fail,
                        min_effect=min_effect, confidence=confidence, power=power,
                        sd=sizing_sd(var, min_effect),
-                       required_pairs=need, seed=seed, bootstrap_samples=bootstrap_samples, cells=tuple(cells))
+                       required_pairs=need, seed=seed, bootstrap_samples=bootstrap_samples, cells=tuple(cells),
+                       harm_margin=harm_margin, integration_pairs=integ)
 
 
 def calibrate_study(store: Store, study_id: str, *, min_effect: float = 0.1, **kw: object) -> Calibration:

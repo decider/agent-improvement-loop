@@ -51,7 +51,7 @@ def test_cost_guardrail_is_required():
 
 def test_integration_runs_the_root_scenarios():
     with pytest.raises(ValidationError, match="root"):
-        design(kind="integration", scenarios=(S1,))
+        design(study_id="int1", kind="integration", scenarios=(S1,))
 
 
 def test_delta_must_fit_the_levers_file(tmp_path):
