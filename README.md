@@ -28,6 +28,40 @@ An A/B or integration study declares `min_effect`, the smallest gain worth havin
 
 Integration is a no-harm check (since 1 December 2026): the A/B proves the gain on its target cases, and an integration bundles promoted A/Bs and runs them on the whole original cohort. It promotes when the interval's lower bound is above `-harm_margin`, the largest loss accepted. Details: `docs/study-design.md` (Integration).
 
+## Running the loop in cycles
+
+One cycle:
+
+1. **Baseline.** Run the product on a fixed cohort of scenarios as an A/A study: two identical arms. It is the calibration gate the later studies need, and its records are what you study.
+2. **Census.** Give every failed run one first blocker, backed by a quote from the record. Rank the clusters.
+3. **Hypotheses.** Take the top few clusters. For each, write the smallest change on one lever that should fix it, and the result that would prove it wrong.
+4. **Experiments, in parallel.** Each hypothesis becomes its own pre-registered A/B on the cases it targets, sized by the power check, in its own budget campaign so studies cannot take each other's jobs.
+5. **Integrate.** Bundle only the promoted changes in one integration study on the whole cohort, a no-harm check. If it passes, write them into the product. Log the losers with their numbers, so nobody retries them blind.
+6. **Rerun.** The product has changed, so the next cycle starts from a fresh census. The integration's treatment arm already is that rerun; the next cycle's A/Bs need an A/A on the new revision.
+
+Run the experiments of one cycle at the same time, and cycles one after another. `docs/cycles.md` shows two cycles on the airline desk with the real numbers.
+
+## Speeding up iteration with checkpoints
+
+Not built in this repository; this is how to add it.
+
+A failure often happens late in a run. Replaying the whole run to test a fix spends most of the budget on turns that are not in question, and every earlier turn adds noise. A checkpoint lets both arms start just before the failure.
+
+**How it works.** The census already finds the event where each failed run first goes wrong. Save the run's state at the last settled point before that event. Run both arms of each pair from that same checkpoint: control continues with the current product, treatment with the change. Forks are short, and both arms share everything before the checkpoint, so most of the noise goes away. You need fewer pairs and pay less per pair.
+
+**What is product-specific.** Saving and restoring state. A conversation agent can replay the transcript up to the checkpoint and rebuild tool state by replaying the recorded tool calls. A simulation can snapshot its world. A coding agent can snapshot its file system. The product implements this, behind the boundary.
+
+**What keeps forks honest** (these rules belong in the loop, whatever the product):
+
+- Take checkpoints only at settled points: no action half-finished, all evidence written.
+- Bind each checkpoint to its source run, product revision and event. Refuse to resume it on a changed product unless the change is declared compatible.
+- Start both arms of a pair from the same checkpoint.
+- Count only what happens after the checkpoint. A fork must not inherit its source run's outcome.
+- Record how often full runs reach the checkpointed state, so a fix for a rare moment is not oversold.
+- **Confirm at full length before promoting.** A fix that wins from the checkpoint can still lose over a whole run, because earlier turns change what the agent sees. Forks find and screen fixes cheaply; a full-length study decides.
+
+**When it pays off.** Most for long, expensive runs: multi-agent simulations, long tool-use sessions, anything where failures appear minutes or hours in. For short conversations, such as the airline desk's one-minute runs, forks save little money but still help reproduce one exact failure many times.
+
 ## How it fits together
 
 - **Your product** (the agent system) stays separate. It plugs in through one small interface, the product boundary.
