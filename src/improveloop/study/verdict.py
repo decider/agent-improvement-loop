@@ -11,6 +11,13 @@ official and never citable. Recomputing the official verdict later logs a rechec
 and returns it; a different result is a mismatch, never a replacement. Below the known pairs the power check needs (``power.required_pairs``,
 from the backing A/A), the decision is preliminary whatever the declared floor.
 A ``pilot`` is capped at preliminary.
+
+The decision rule (``DECISION_RULE``, since 2026-12-01): the matching A/A is a calibration
+gate, not a hurdle. An A/B or integration verdict needs one, and an A/A whose interval excludes
+zero blocks its scope, but the A/A sets no band on the A/B mean (the paired interval already
+carries the noise). Promote when the interval's lower bound is above zero, the mean is at least
+``min_effect`` and every guardrail passes; reject when a guardrail fails or the whole interval
+lies below ``min_effect``; otherwise no_effect.
 """
 
 from __future__ import annotations
@@ -40,6 +47,9 @@ START_MISMATCH = "start_state_mismatch"  # a pair whose arms began from differen
 NO_AA = "no_aa_baseline"  # no A/A logged before registration for this revision, graders, check and scenarios
 PILOT_CAP = "pilot: capped at preliminary"
 DECIDING_KINDS = ("ab", "integration")  # kinds whose verdict needs an A/A and the power check
+# The rule that turns evidence into a decision. A verdict logged under another rule (or none: before
+# 2026-12-01 an A/A noise band also had to be cleared) is rechecked on its evidence only.
+DECISION_RULE = "aa-gate-v2"
 
 
 class _Strict(BaseModel):
@@ -71,7 +81,7 @@ class Verdict(_Strict):
     ci_low: float | None
     ci_high: float | None
     confidence: float
-    noise_band: float | None
+    noise_band: float | None  # retired with DECISION_RULE aa-gate-v2: always None; older verdicts keep theirs
     guardrails: tuple[GuardrailResult, ...]
     scenarios: tuple[str, ...]
     evidence_class: Literal["heldout", "development"]
@@ -82,10 +92,11 @@ class Verdict(_Strict):
     min_effect: float | None = None
     power: float | None = None
     pairs_required: int | None = None  # known pairs the power check needs (None: not computed or unreachable)
-    power_baseline: str | None = None  # the A/A study whose variance and band were used
+    power_baseline: str | None = None  # the A/A study whose variance was used
     discordant: int | None = None  # pairs in the denominator whose arms differ
     diff_sd: float | None = None  # sample standard deviation of the per-pair differences
     interim: bool = False  # computed while pairs were pending: never logged as the study's verdict
+    decision_rule: str | None = None  # DECISION_RULE when logged; None: the earlier rule with the A/A band
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -103,15 +114,15 @@ def bootstrap_ci(diffs: Sequence[float], *, confidence: float, samples: int, see
 
 def decide(
     *, kind: str, problems: Sequence[str], n: int, floor: int, mean: float | None,
-    ci: tuple[float, float] | None, band: float, min_effect: float, guardrails: Sequence[tuple[str, str]],
+    ci: tuple[float, float] | None, min_effect: float, guardrails: Sequence[tuple[str, str]],
     power_floor: int | None = None, power_problem: str | None = None,
 ) -> tuple[Decision, list[str]]:
     """The fixed order of tests. Returns the decision and its reasons.
 
     ``power_floor`` (known pairs the power check needs) raises the floor; ``power_problem``
-    (no min_effect, or min_effect inside the noise band) makes it preliminary. ``min_effect``
-    rejects only when the whole interval lies below it, so a true effect of min_effect is
-    promoted with the planned power. A ``pilot`` never goes past preliminary.
+    (no min_effect) makes it preliminary. A ``pilot`` never goes past preliminary. The A/A
+    behind an A/B gates it through ``problems`` (``no_aa_baseline``, ``aa_blocks_scope``);
+    it sets no band on the mean.
     """
     reasons = list(problems)
     if mean is None or ci is None:
@@ -129,22 +140,27 @@ def decide(
         return "preliminary", [power_problem]
     if power_floor is not None and n < power_floor:
         return "preliminary", [f"{n} known pairs below the {power_floor} the power check needs"]
-    decision, why = _rule(kind=kind, mean=mean, ci=ci, band=band, min_effect=min_effect, guardrails=guardrails)
+    decision, why = _rule(kind=kind, mean=mean, ci=ci, min_effect=min_effect, guardrails=guardrails)
     if kind == "pilot":
         return "preliminary", [f"{PILOT_CAP} (the rule alone gives {decision})", *why]
     return decision, why
 
 
-def _rule(*, kind: str, mean: float, ci: tuple[float, float], band: float, min_effect: float,
+def _rule(*, kind: str, mean: float, ci: tuple[float, float], min_effect: float,
           guardrails: Sequence[tuple[str, str]]) -> tuple[Decision, list[str]]:
-    if kind == "aa" or ci[0] <= 0 <= ci[1] or abs(mean) <= band:
-        return "no_effect", ["interval includes zero" if ci[0] <= 0 <= ci[1] else "inside the A/A noise band"]
+    """no_effect if the interval includes zero; reject on a failed guardrail or an interval wholly
+    below min_effect; promote if the lower bound is above zero and the mean reaches min_effect;
+    otherwise no_effect (a gain smaller than the smallest one worth having)."""
+    if kind == "aa" or ci[0] <= 0 <= ci[1]:
+        return "no_effect", ["interval includes zero"]
     failed = [f"guardrail_failed:{m}" for m, s in guardrails if s == "fail"]
-    below = mean >= 0 and ci[1] < min_effect
-    if failed or mean < 0 or below:
-        return "reject", failed + (["treatment worse"] if mean < 0 else []) + (
+    worse, below = ci[1] < 0, 0 < ci[1] < min_effect
+    if failed or worse or below:
+        return "reject", failed + (["treatment worse"] if worse else []) + (
             ["the interval lies below the minimum effect"] if below else [])
-    return "promote", ["beats control beyond the noise band; guardrails pass"]
+    if mean < min_effect:
+        return "no_effect", [f"the interval excludes zero but the mean {mean:+.3f} is below min_effect {min_effect:g}"]
+    return "promote", ["the interval's lower bound is above zero and the mean reaches min_effect; guardrails pass"]
 
 
 def _pair_state(c: RunRecord | None, t: RunRecord | None, cp: bool | None, tp: bool | None) -> str:
@@ -292,7 +308,6 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
     diffs = [t - c for c, t in ev.outcomes]
     grader_version = grader_version_of(store, version)
 
-    band: float | None = None
     required: int | None = None
     power_problem: str | None = None
     baseline_id: str | None = None
@@ -303,23 +318,19 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         if not found.covering and design.kind in DECIDING_KINDS:
             problems.append(NO_AA)
         if found.blocking:
-            problems.append("aa_blocks_scope")
+            problems.append("aa_blocks_scope")  # the calibration gate: the harness is not trustworthy here
         aa = found.aa
         if aa is not None:
             baseline_id = aa["study_id"]
-            band = found.band if aa["decision"] == "no_effect" else None
-            var = variance_of(aa)
-            required = required_pairs(var, design.min_effect, band=found.band,
+            required = required_pairs(variance_of(aa), design.min_effect,
                                       alpha=round(1 - design.confidence, 12), power=design.power)
             if design.kind in DECIDING_KINDS and required is None:
-                power_problem = ("no min_effect declared; power cannot be checked" if design.min_effect <= 0 else
-                                 f"min_effect {design.min_effect:g} does not exceed the A/A noise band "
-                                 f"{found.band:.3f}; no number of pairs can detect it")
+                power_problem = "no min_effect declared; power cannot be checked"
 
     mean = statistics.fmean(diffs) if diffs else None
     ci = bootstrap_ci(diffs, confidence=design.confidence, samples=design.bootstrap_samples, seed=design.bootstrap_seed)
     decision, reasons = decide(kind=design.kind, problems=sorted(set(problems)), n=len(diffs),
-                               floor=design.sample_floor, mean=mean, ci=ci, band=band or 0.0,
+                               floor=design.sample_floor, mean=mean, ci=ci,
                                min_effect=design.min_effect, guardrails=[(g.metric, g.status) for g in ev.guardrails],
                                power_floor=required if design.kind in DECIDING_KINDS else None,
                                power_problem=power_problem)
@@ -329,27 +340,36 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         reasons=tuple(reasons), product_revision=revision, evaluator_version=version,
         primary_check=design.primary.check, denominator=design.primary.denominator, counts=ev.counts,
         n=len(diffs), mean_diff=mean, ci_low=ci[0] if ci else None, ci_high=ci[1] if ci else None,
-        confidence=design.confidence, noise_band=band, guardrails=tuple(ev.guardrails),
+        confidence=design.confidence, noise_band=None, guardrails=tuple(ev.guardrails),
         scenarios=tuple(scenario_key(s) for s in design.scenarios),
         evidence_class="heldout" if classes == {"heldout"} else "development",
         sample_floor=design.sample_floor, decided_at=at or now(),
         grader_version=grader_version, min_effect=design.min_effect, power=design.power,
         pairs_required=required, power_baseline=baseline_id, discordant=sum(1 for d in diffs if d),
         diff_sd=statistics.stdev(diffs) if len(diffs) > 1 else (0.0 if diffs else None),
-        interim=ev.counts["pending"] > 0,
+        interim=ev.counts["pending"] > 0, decision_rule=DECISION_RULE,
     )
 
 
 IGNORED_IN_RECHECK = ("decided_at",)
+# Fields the decision rule sets. A verdict logged under another rule is rechecked without them:
+# its evidence must still match, and its decision stands.
+RULE_FIELDS = ("decision", "reasons", "noise_band", "pairs_required", "decision_rule")
+
+
+def rule_changed(official: dict[str, Any], recomputed: Verdict) -> bool:
+    """Whether the logged verdict was decided under another rule than the current one."""
+    return official.get("decision_rule") != recomputed.decision_rule
 
 
 def mismatches(official: dict[str, Any], recomputed: Verdict) -> dict[str, dict[str, Any]]:
     """Fields where a recomputed verdict differs from the logged one. Only fields the logged
     verdict has are compared, so a verdict logged by an older version is not flagged for
-    fields it never had."""
+    fields it never had; under a changed decision rule only the evidence is compared."""
     fresh = recomputed.model_dump(mode="json")
+    skip = set(IGNORED_IN_RECHECK) | (set(RULE_FIELDS) if rule_changed(official, recomputed) else set())
     return {k: {"official": v, "recomputed": fresh.get(k)} for k, v in official.items()
-            if k not in IGNORED_IN_RECHECK and fresh.get(k) != v}
+            if k not in skip and fresh.get(k) != v}
 
 
 class Recheck(BaseModel):
@@ -360,6 +380,7 @@ class Recheck(BaseModel):
     mismatch: dict[str, dict[str, Any]]
     recomputed: dict[str, Any]
     at: str
+    rule_changed: bool = False  # logged under an earlier decision rule: evidence compared, decision stands
 
 
 def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None, at: str | None = None,
@@ -384,7 +405,8 @@ def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None
     _, finding = first
     diff = mismatches(finding["verdict"], fresh)
     check = Recheck(study_id=study_id, official_sha256=finding["verdict_sha256"], matches=not diff, mismatch=diff,
-                    recomputed=fresh.model_dump(mode="json"), at=at or now())
+                    recomputed=fresh.model_dump(mode="json"), at=at or now(),
+                    rule_changed=rule_changed(finding["verdict"], fresh))
     store.add_finding({"kind": RECHECK, **check.model_dump(mode="json")})
     return Verdict.model_validate(finding["verdict"])
 

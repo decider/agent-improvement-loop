@@ -44,9 +44,12 @@ card, and log them with the design hash:
 - How start states were selected (root or reached state).
 - Run order: interleaved or randomised, with the shuffle seed.
 - A/A plan. Tolerance is not a field: an A/A fails when its interval excludes
-  zero, and a clean A/A sets the noise band (see the reference).
+  zero, which blocks A/Bs on its scenarios. It sets no band on the A/B mean.
+  Size it with `improveloop power` (A/A pairs for a half-width of at most
+  `min_effect / 2`).
 - Power: the `improveloop power` output for this `min_effect` (pairs needed,
-  per-pair sd, band, estimated cost), and the planned pairs that meet it.
+  per-pair sd, the gain promoted 80% of the time, estimated cost), and the
+  planned pairs that meet it.
 - Expansion rule: condition, pairs added to both arms, ceiling.
 - Held-out scenarios, runs per candidate, and when they run.
 - Graders: evaluator version, judge models and families, product agent families.

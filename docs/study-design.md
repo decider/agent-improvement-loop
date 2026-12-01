@@ -38,14 +38,14 @@ finding:
 kind: ab
 lever: instructions.agent            # a lever id from the product's levers file
 delta: {prompts.agent: agent_v2.md}  # config keys of that lever, set in the treatment arm only
-min_effect: 0.15                     # required: sizes the study (see Power below)
+min_effect: 0.15                     # required: the smallest gain worth having (see Power below)
 ```
 
 ## Four kinds of study
 
 | `kind` | What it is | Rules |
 |---|---|---|
-| `aa` | Control against control. Proves setup and grading are deterministic, sets the noise band and measures the per-pair spread that sizes later A/Bs. Run it first. | No `lever`, empty `delta`. |
+| `aa` | Control against control. The calibration gate: proves setup and grading are deterministic and measures the per-pair spread that sizes later A/Bs. Run it first. | No `lever`, empty `delta`. |
 | `ab` | Control against control plus one change. | One `lever`, a non-empty `delta` and `min_effect` > 0. Refused before spend without a matching A/A or with too few planned pairs (Power, below). |
 | `integration` | The candidate retested on the current revision over the original scenarios, before promotion. | As `ab`, and `scenarios` must equal `parent_scenarios`. |
 | `pilot` | A cheap first look at a change: estimates its spread and gives an early signal. | As `ab`, but `min_effect` is optional and no A/A or power check is needed. The verdict is capped at `preliminary`: a pilot never promotes or rejects. Indexed as `ab`. |
@@ -57,10 +57,25 @@ scenarios, at their versions, must cover every A/B scenario, so an A/B on a subs
 scenarios finds it. Without one the verdict is `inconclusive` with `no_aa_baseline`, and `study run`
 refuses before spend.
 
-**A/A tolerance has no field.** An A/A fails when its paired interval excludes zero (reason
-`aa_interval_excludes_zero`), which blocks A/B verdicts that share its scenarios. A clean (`no_effect`)
-matching A/A sets the noise band: the larger edge of the A/A interval. An A/B mean difference inside
-that band is `no_effect`.
+**The A/A is a calibration gate, not a hurdle.** A/A tolerance has no field: an A/A fails when its
+paired interval excludes zero (reason `aa_interval_excludes_zero`), which blocks A/B verdicts that share
+its scenarios, because the harness is not trustworthy there. The A/A sets no band on the A/B mean: the
+A/B's paired interval already carries the noise. (Until 2026-12-01 the mean also had to clear the A/A
+interval's larger edge, which counted the noise twice; see `docs/round-2.md`.)
+
+**The decision rule.** The first that applies wins:
+
+1. `inconclusive`: invalid setup, unmatched arms, treatment not exposed, unknown guardrail, no matching
+   A/A, or a failed A/A on the scope.
+2. `preliminary`: fewer known pairs than `sample_floor` or than the power check needs, or a `pilot`.
+3. `no_effect`: the paired interval includes zero.
+4. `reject`: a guardrail fails, or the whole interval lies below `min_effect` (below zero: treatment worse).
+5. `promote`: the interval's lower bound is above zero, the mean is at least `min_effect`, and every
+   guardrail passes.
+6. Otherwise `no_effect`: a gain, but smaller than the pre-registered smallest gain worth having.
+
+Verdicts record the rule as `decision_rule` (`aa-gate-v2`). A verdict logged under the earlier rule
+keeps its decision; a recheck compares only its evidence (pairs, counts, interval, guardrails).
 
 **Official and interim verdicts.** A study's official verdict is logged only when no pair is pending:
 every planned run has a record, or its queue job ended (finished, cancelled or unknown) and the pair
@@ -72,16 +87,18 @@ logs a recheck, and a different result is reported as `MISMATCH` (exit 1), never
 
 Every `ab` and `integration` comparison is power-checked before any spend; no flag turns it off.
 
-1. `min_effect` (`d`) is the smallest gain in the primary metric worth finding.
+1. `min_effect` (`d`) is the smallest gain in the primary metric worth having.
 2. `q` is an 80% upper confidence bound (Wilson) on the matching A/A's discordance, the share of pairs
    whose arms differ.
 3. The spread used for sizing, `s`, is the larger of the A/A's measured per-pair standard deviation
    (floored at `sqrt(q)`) and the spread a true effect of `d` implies. An effect adds about `d` to the
    discordance, so `s^2 = (q + d) - d^2`. Sizing from the A/A alone undercounts when it has few
    discordant pairs.
-4. The known pairs needed at alpha 0.05 two-sided and power 0.80 are `n = ((1.96 + 0.84) * s / d)^2`.
-   A noise band `b` also needs `n >= (0.84 * s / (d - b))^2`. When `d <= b`, no number of pairs is
-   enough: run a larger A/A or raise `min_effect`.
+4. The known pairs needed for the interval's lower bound to clear zero at alpha 0.05 two-sided and
+   power 0.80, when the true effect is `d`, are `n = ((1.96 + 0.84) * s / d)^2`. There is no band term.
+   Promote also needs the mean to reach `d`, so a true effect of exactly `d` is promoted about half the
+   time; one of about `d + 0.84 * s / sqrt(n)`, roughly 1.3 times `d`, is promoted 80% of the time.
+   Register `min_effect` below the gain you expect.
 5. `study run` refuses a design that plans fewer pairs than that, after the A/A's share of known
    pairs. The message gives the pairs needed, seeds to add and the cost from the A/A's measured cost
    per run.
@@ -92,11 +109,41 @@ Plan with `improveloop power --study AA --min-effect 0.1 0.15 0.2`, or give expl
 
 - the pairs and cost for each effect;
 - the smallest effect a given number of pairs detects (`--pairs 45`);
+- the gain promoted 80% of the time at that size;
 - a suggested `limits.max_cost_usd`: 3 times the A/A's 95th-percentile run cost. That keeps
-  reservations near real spend, so a correctly sized study fits the campaign.
+  reservations near real spend, so a correctly sized study fits the campaign;
+- an A/A sizing hint: the A/A pairs that bring the A/A interval's half-width to at most `min_effect / 2`
+  (`1.96 * s / sqrt(n)`, with `s` the A/A spread), and this A/A's own half-width. At that width a harness
+  bias as large as `min_effect` shows as an A/A interval excluding zero about 97% of the time, and a bias
+  of half of it about half the time. With no A/A yet, the refusal message gives the same size at an
+  assumed spread of 0.5.
 
 `improveloop calibrate AA` replays the decision rule on the A/A's own pairs with injected effects (free).
-It reports the false-promote rate and the detection rate by effect and number of pairs.
+It reports the false-promote rate and, by effect and number of pairs, the promote rate and the share of
+replays whose lower bound clears zero (the test the power check sizes).
+
+**Calibration of the rule** (2026-12-01; 1,000 replays per cell, seed 0, 1,000 bootstrap samples; at the
+pairs the check asks for):
+
+| A/A | `min_effect`, pairs | False promotes at zero (lower bound > 0 alone) | Lower bound > 0 at `d` | Promote at `d` | Promote at 1.3 `d` |
+|---|---|---|---|---|---|
+| synthetic, 120 pairs, 30% discordant | 0.15, 162 | 0.000 (0.020) | 0.887 | 0.482 | 0.832 |
+| synthetic, 120 pairs, 30% discordant | 0.20, 98 | 0.000 (0.021) | 0.904 | 0.483 | 0.841 |
+| synthetic, 90 pairs, 10% discordant | 0.15, 86 | 0.000 (0.024) | 0.877 | 0.535 | 0.854 |
+| synthetic, 90 pairs, 10% discordant | 0.20, 55 | 0.000 (0.026) | 0.896 | 0.571 | 0.814 |
+| `r1-aa-default` (48 pairs, 14 discordant) | 0.15, 167 | 0.000 (0.033) | 0.913 | 0.479 | 0.821 |
+| `r1-aa-default` | 0.20, 100 | 0.000 (0.021) | 0.907 | 0.524 | 0.861 |
+| `r1-aa-targets` (44 pairs, 6 discordant) | 0.15, 110 | 0.000 (0.021) | 0.895 | 0.542 | 0.823 |
+| `r1-aa-targets` | 0.20, 68 | 0.000 (0.019) | 0.896 | 0.499 | 0.849 |
+
+- At zero effect the rule never promoted (the mean test alone rules it out); the lower-bound test alone
+  fires 1.9-3.3% of the time, inside alpha/2 plus bootstrap error.
+- At the required pairs the lower bound clears zero 88-91% of the time at a true effect of `min_effect`
+  (planned: 80%; the discordance upper bound makes the sizing conservative).
+- The full rule promotes a true effect of exactly `min_effect` about half the time, and one of 1.3 times
+  `min_effect` 81-86% of the time.
+- Reproduce: `improveloop calibrate r1-aa-default --root ROUND1 --min-effect 0.15 --pairs 167 --effects 0
+  0.15 0.195 --replays 1000`.
 
 The free demo's A/A has no discordant pair, so its sizing spread comes from the effect. With 2 seeds per
 task (24 pairs), `min_effect: 0.3` needs 21 known pairs. The scripted arms are deterministic, so seed 1
@@ -117,7 +164,7 @@ Required means the design is refused without it.
 | `primary.check` | yes | The name of a grader result the project's graders produce, for example `product:reward` (a product check passed through by `product_check_graders`) or the name of an `OutcomeGrader`. |
 | `primary.denominator` | no, default `known_pairs` | `known_pairs`: pairs with both outcomes known. `all_pairs`: every pair except invalid setup, with censored or unknown outcomes counted as not passing. |
 | `disproved_if` | yes | The result that would disprove the hypothesis, in words. |
-| `min_effect` | for `ab` and `integration` | The smallest gain worth finding, above 0. It sizes the study (Power, below); an interval wholly below it is `reject`. |
+| `min_effect` | for `ab` and `integration` | The smallest gain worth having, above 0. Promote needs the mean to reach it; an interval wholly below it is `reject`. It sizes the study (Power, below). |
 | `power` | no, default 0.80 | Chance of detecting `min_effect`. May only be raised. |
 | `guardrails` | yes | A list of `{metric, max_regression, higher_is_better}`. Must include `cost_per_pair` (run cost in USD; set `higher_is_better: false` to block cost rises). Other metrics are grader result names, such as `product:db_match` or an invariant's name. |
 | `sample_floor` | yes | Matched pairs needed for a decision; fewer gives `preliminary`. The power check can only raise it. See the [sample floors](../skills/design-study/references/sample-floors.md). |
@@ -150,5 +197,5 @@ refused before any run. Unknown scenario ids or versions are refused too.
 - A paid route without `limits.max_cost_usd`, a paid design in a campaign with no `--max-usd`, or a
   summed worst case above what is left in the campaign.
 - With `--changed-from GIT_REF`: a changed file that is protected or outside every lever.
-- An `ab` or `integration` design with no matching A/A, an A/A whose interval excludes zero, a
-  `min_effect` inside the A/A noise band, or fewer planned known pairs than the power check needs.
+- An `ab` or `integration` design with no matching A/A, an A/A whose interval excludes zero, or
+  fewer planned known pairs than the power check needs.

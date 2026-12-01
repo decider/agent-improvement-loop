@@ -101,9 +101,9 @@ crash gives `error`; usage is `None` when not reported. Put the tests in
   floor ([design-study](../design-study/SKILL.md)). Record spend, censored and
   unknown counts.
 - A/A: two control arms on matched starts. There is no tolerance field: the
-  A/A fails when its paired interval excludes zero, and a clean A/A sets the
-  noise band. A failure means grading or setup is not deterministic. Fix it
-  before any real study.
+  A/A fails when its paired interval excludes zero, and a clean A/A gives the
+  per-pair spread that sizes A/Bs. A failure means grading or setup is not
+  deterministic. Fix it before any real study.
 - A free A/B needs scripted participants that respond to the levers, as the
   airline desk's scripted mode does. Scripted agents that ignore config give
   identical arms, so they can only run an A/A.

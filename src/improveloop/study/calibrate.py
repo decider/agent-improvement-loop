@@ -5,8 +5,11 @@ size into the treatment arm and replays the real decision rule (``verdict.decide
 with a fixed seed. It reports how often the rule promotes:
 
 - at zero effect, the false-promote rate (it should stay near 5% or below);
-- at each effect size and number of pairs, the detection rate (it should reach the planned
-  power at the pairs the power check asks for).
+- at each effect size and number of pairs, the detection rate. The power check sizes for the
+  interval's lower bound clearing zero at a true effect of ``min_effect``; the rule also needs the
+  mean to reach ``min_effect``, so at exactly ``min_effect`` the rule promotes about half the time
+  and reaches the planned power near ``power.promoted_80``. ``lower_above_zero`` reports the
+  first test alone.
 
 Each resampled pair's arms are swapped at random (an A/A's arms are exchangeable), so zero
 effect is centred at zero rather than at the A/A's chance mean. The effect is injected by
@@ -26,7 +29,6 @@ from collections.abc import Sequence
 from pydantic import BaseModel, ConfigDict
 
 from ..store import Store
-from .baseline import first_verdicts
 from .design import POWER, load_design
 from .power import required_pairs, sizing_sd, variance
 from .verdict import decide, paired_outcomes
@@ -48,6 +50,7 @@ class Cell(_Model):
     reject: int
     no_effect: int
     promote_rate: float
+    lower_above_zero_rate: float = 0.0  # replays whose interval's lower bound is above zero
 
 
 class Calibration(_Model):
@@ -55,7 +58,6 @@ class Calibration(_Model):
     aa_pairs: int
     discordant: int
     treatment_pass_rate: float
-    band: float
     min_effect: float
     confidence: float
     power: float
@@ -72,8 +74,7 @@ class Calibration(_Model):
 
     def text(self) -> str:
         lines = [f"Calibration on {self.source}: {self.aa_pairs} A/A pairs, {self.discordant} discordant, treatment "
-                 f"pass rate {self.treatment_pass_rate:.2f}, sizing sd at min_effect {self.sd:.3f}, noise band "
-                 f"{self.band:.3f}.",
+                 f"pass rate {self.treatment_pass_rate:.2f}, sizing sd at min_effect {self.sd:.3f}.",
                  f"Rule: confidence {self.confidence:g}, min_effect {self.min_effect:g}; seed {self.seed}, "
                  f"{self.cells[0].replays if self.cells else 0} replays per cell, {self.bootstrap_samples} bootstrap "
                  "samples each.",
@@ -86,6 +87,11 @@ class Calibration(_Model):
             need = self.required_pairs.get(f"{effect:g}")
             lines.append(f"  {effect:6.3f} {('-' if need is None else need):>6} | "
                          + " ".join(f"{row[n]:6.3f}" if n in row else "     -" for n in pairs))
+        lines.append("Share with the interval's lower bound above zero (the test the power check sizes):")
+        for effect in sorted({c.effect for c in self.cells}):
+            row = {c.pairs: c.lower_above_zero_rate for c in self.cells if c.effect == effect}
+            lines.append(f"  {effect:6.3f}        | " + " ".join(f"{row[n]:6.3f}" if n in row else "     -"
+                                                            for n in pairs))
         return "\n".join(lines)
 
 
@@ -104,7 +110,7 @@ def _interval(n: int, up: int, down: int, *, samples: int, confidence: float,
 
 
 def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = DEFAULT_EFFECTS,
-              pair_counts: Sequence[int] | None = None, min_effect: float = 0.1, band: float = 0.0,
+              pair_counts: Sequence[int] | None = None, min_effect: float = 0.1,
               confidence: float = 0.95, power: float = POWER, replays: int = DEFAULT_REPLAYS,
               bootstrap_samples: int = DEFAULT_BOOTSTRAP, seed: int = 0, source: str | None = None) -> Calibration:
     """Replay the decision rule on resampled A/A pairs with injected effects. Deterministic for a seed."""
@@ -113,7 +119,7 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
     n_aa = len(pairs)
     discordant = sum(1 for c, t in pairs if c != t)
     mean_aa = sum(float(t) - float(c) for c, t in pairs) / n_aa
-    var = variance(pairs=n_aa, discordant=discordant, mean=mean_aa, band=band, source=source)
+    var = variance(pairs=n_aa, discordant=discordant, mean=mean_aa, source=source)
     t_fail = sum((not c) + (not t) for c, t in pairs) / (2 * n_aa)  # either arm, as arms are swapped
     alpha = round(1 - confidence, 12)
     need = {f"{d:g}": required_pairs(var, d, alpha=alpha, power=power) if d > 0 else None for d in effects}
@@ -128,6 +134,7 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
         for n in pair_counts:
             rng = random.Random(f"{seed}:{effect:g}:{n}")
             tally = {"promote": 0, "reject": 0, "no_effect": 0}
+            lower = 0
             for _ in range(replays):
                 up = down = 0
                 for _ in range(n):
@@ -139,28 +146,23 @@ def calibrate(pairs: Sequence[tuple[bool, bool]], *, effects: Sequence[float] = 
                     up += t and not c
                     down += c and not t
                 ci = _interval(n, up, down, samples=bootstrap_samples, confidence=confidence, rng=rng)
-                decision, _ = decide(kind="ab", problems=[], n=n, floor=1, mean=(up - down) / n, ci=ci, band=band,
+                lower += ci[0] > 0
+                decision, _ = decide(kind="ab", problems=[], n=n, floor=1, mean=(up - down) / n, ci=ci,
                                      min_effect=min_effect, guardrails=[])
                 if decision in tally:
                     tally[decision] += 1
             cells.append(Cell(effect=effect, pairs=n, replays=replays, promote_rate=tally["promote"] / replays,
-                              **tally))
+                              lower_above_zero_rate=lower / replays, **tally))
     return Calibration(source=source, aa_pairs=n_aa, discordant=discordant, treatment_pass_rate=1 - t_fail,
-                       band=band, min_effect=min_effect, confidence=confidence, power=power,
+                       min_effect=min_effect, confidence=confidence, power=power,
                        sd=sizing_sd(var, min_effect),
                        required_pairs=need, seed=seed, bootstrap_samples=bootstrap_samples, cells=tuple(cells))
 
 
-def calibrate_study(store: Store, study_id: str, *, band: float | None = None, min_effect: float = 0.1,
-                    **kw: object) -> Calibration:
-    """Calibrate on a stored A/A. The band defaults to the one the A/A's first verdict sets."""
-    from .baseline import aa_band
-
+def calibrate_study(store: Store, study_id: str, *, min_effect: float = 0.1, **kw: object) -> Calibration:
+    """Calibrate on a stored A/A."""
     design, _ = load_design(store, study_id)
     if design.kind != "aa":
         raise ValueError(f"{study_id} is a {design.kind} study; calibrate on an A/A")
-    if band is None:
-        first = first_verdicts(store).get(study_id)
-        band = aa_band(first[1]["verdict"]) if first else 0.0
-    return calibrate(paired_outcomes(store, study_id), band=band, min_effect=min_effect,
+    return calibrate(paired_outcomes(store, study_id), min_effect=min_effect,
                      confidence=design.confidence, source=study_id, **kw)  # type: ignore[arg-type]

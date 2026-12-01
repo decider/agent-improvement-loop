@@ -2,6 +2,14 @@
 
 **Outcome: `no_effect`, not promoted.** The candidate raised reward by +0.140 (interval +0.070 to +0.219) over 114 known pairs. The interval excludes zero, but the mean sits just inside the A/A noise band of 0.149. The product is unchanged. Spend: 10.17 USD of the 16 USD campaign (A/A 4.40, A/B 5.76), 420 runs, no unknown costs.
 
+## Note, 1 December 2026: the decision rule changed after this round
+
+- **Why.** The rule required the A/B mean to clear a noise band, the larger edge of one A/A's interval. The paired interval already accounts for noise, so the band counted it twice, and this A/A's chance mean of +0.057 inflated it to 0.149. Calibration on round 1's A/A without the band gave a false-promote rate of about 2-3% at zero effect. The owner approved fixing the rule going forward.
+- **New rule** (`docs/study-design.md`). The A/A is a calibration gate: a decision still needs a matching logged A/A, and one whose interval excludes zero blocks its scope, but it sets no band on the A/B mean. Promote when the interval's lower bound is above zero, the mean is at least `min_effect` and every guardrail passes. Sizing has no band term.
+- **This round's verdict stays `no_effect`.** It was registered and logged under the old rule. The new rule would also give `no_effect` at the registered `min_effect: 0.20`, because the mean, +0.140, is below 0.20. Rechecking it now compares its evidence only.
+- **Sizing from `r2-aa-targets` now:** 78 known pairs for `min_effect` 0.20 (was 109) and 126 for 0.15 (was 774,347). A/A pairs for a useful calibration check (half-width at most `min_effect / 2`): 90 for 0.20, 160 for 0.15.
+- **Next.** The candidate is being re-tested under the new rule in a fresh study.
+
 ## Setup
 
 - Product: default `products/airline_desk`, one revision for both studies (`desk@090b5143…`). It differs from round 1's, so everything ran in a fresh store, `runs/round-2`.

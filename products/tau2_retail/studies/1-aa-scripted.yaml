@@ -5,7 +5,7 @@ study_id: retail-aa-scripted
 kind: aa
 hypothesis: >-
   Running the unchanged retail product twice on the same tasks gives the same results; this checks that
-  setup and grading are deterministic and sets the noise band.
+  setup and grading are deterministic and is the calibration gate for later A/Bs.
 delta: {}
 base_config: {}
 primary:
