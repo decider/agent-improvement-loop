@@ -1,0 +1,72 @@
+# PAID: real models. Round 2 A/A on the 15 tasks of round 1's write-contract A/Bs
+# (11 tasks with a forbidden-write failure plus 4 guardrail tasks where allowed writes must happen).
+# Purpose: a noise band well below the A/B's min_effect, and the per-pair spread that sizes the A/B.
+# Size: 15 tasks x 6 fresh seeds = 90 pairs, 180 runs. Round 1's A/A on these tasks (44 known pairs,
+# 6 discordant, band 0.114) predicts a band near 0.08-0.10 at 90 pairs (1.96 x sqrt(0.14/90) = 0.077,
+# plus the sampled mean). 90 rather than 96 keeps whole seeds per task.
+# Per-run cap: max_cost_usd 0.05. Round 1 measured 0.0252 mean, 0.040 95th percentile on these tasks;
+# 7 of 270 runs (2.6%) cost more than 0.05. The engine's suggestion (3 x p95 = 0.12) would reserve
+# 21.6 USD for this study alone, above the 16 USD campaign. At 0.05: worst case 9.0 USD, expected
+# spend about 4.5 USD, leaving room for an A/B of up to about 115 pairs at the same cap.
+# Campaign round-2, --max-usd 16 (owner approved about 14 USD). Run before the A/B is registered.
+study_id: r2-aa-targets
+kind: aa
+hypothesis: Two identical arms of the default desk on round 1's 15 write-contract tasks differ only by
+  sampling noise.
+lever: null
+delta: {}
+base_config: {}
+primary: {check: 'product:reward'}
+disproved_if: The paired reward interval excludes zero.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop and no reruns.
+seeds: [501, 502, 503, 504, 505, 506]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.05, timeout_s: 900}
