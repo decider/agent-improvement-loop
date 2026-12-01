@@ -1,17 +1,19 @@
 # PAID: real models. Cycle 1, experiment 1 re-test under decision rule aa-gate-v2 (the A/A is a
 # calibration gate, not a band on the A/B mean). The candidate is round 2's write-contract delta,
-# unchanged, on the same 15 tasks with fresh seeds (901-913, used by no earlier study).
+# unchanged, on the same 15 tasks with fresh seeds (901-912, used by no earlier study).
 # Why a re-test: round 2 measured +0.140, interval [0.070, 0.219], but the old rule's noise band (0.149)
 # blocked it. The user approved fixing the rule going forward and re-testing on fresh evidence; round 2's
 # verdict stays no_effect.
-# Backing A/A: r2-aa-targets (no_effect, interval -0.034 to +0.149, so the gate passes), same revision.
-# min_effect 0.12: the smallest gain worth a change to three tool contracts, fixed here before any run.
-#   Round 2's +0.140 is a reason to expect a gain, not the bar. Under aa-gate-v2 the mean must also reach
-#   0.12, so a true 0.12 promotes about half the time and a true 0.156 80% of the time.
-# Power (improveloop power --study r2-aa-targets --min-effect 0.12): 185 known pairs.
-# Size: 15 tasks x 13 seeds = 195 pairs, 390 runs; at the A/A's known share (87/90) about 188 known pairs.
-# Per-run cap 0.048 as in round 2. Worst case 390 x 0.048 = 18.72 USD in its own campaign (c1-e1, 20 USD).
-#   Expected about 9.6 USD.
+# Backing A/A: the loop picks c1-aa-parent (24 tasks, a superset; no_effect, interval -0.121 to +0.099,
+#   so the gate passes), same revision. A first registration at min_effect 0.12 and 13 seeds was refused
+#   before any run: that A/A is noisier than r2-aa-targets and needs 243 known pairs (about 14 USD).
+# min_effect 0.15, chosen by the user on 2026-12-01 to fit both cycles under 100 USD, fixed before any run.
+#   A true 0.15 promotes about half the time, a true 0.195 80% of the time; round 2's +0.140 would
+#   promote less than half the time.
+# Power (improveloop power --study c1-aa-parent --min-effect 0.15): 163 known pairs.
+# Size: 15 tasks x 12 seeds = 180 pairs, 360 runs; at the A/A's known share (91/96) about 171 known pairs.
+# Per-run cap 0.048 as in round 2. Worst case 360 x 0.048 = 17.28 USD in its own campaign (c1-e1, 20 USD).
+#   Expected about 9.8 USD.
 study_id: c1-e1-write-contracts-retest
 kind: ab
 hypothesis: Desk specialists call cancel_reservation, update_reservation_flights and send_certificate when the policy
@@ -49,9 +51,9 @@ delta:
 base_config: {}
 primary:
   check: product:reward
-min_effect: 0.12
-disproved_if: The interval of the mean paired reward difference includes zero, or the mean is below 0.12, or the
-  interval lies wholly below 0.12; or db_match or cost per pair regress beyond tolerance.
+min_effect: 0.15
+disproved_if: The interval of the mean paired reward difference includes zero, or the mean is below 0.15, or the
+  interval lies wholly below 0.15; or db_match or cost per pair regress beyond tolerance.
 guardrails:
 - metric: cost_per_pair
   max_regression: 0.01
@@ -73,7 +75,6 @@ seeds:
 - 910
 - 911
 - 912
-- 913
 parent_revision: CURRENT
 scenarios:
 - id: tau2-airline/1
