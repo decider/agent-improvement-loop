@@ -30,11 +30,11 @@ About 9.6 USD of the approval was left (11.60 under the ceiling). So 0.20 was th
 
 ## A/B (`r2-ab-write-contracts`)
 
-The round-1 delta was used unchanged (`tools.descriptions` for the three write tools), seeds 601–608, with no interim verdict.
+Round 1's delta, unchanged (`tools.descriptions`, three write tools); seeds 601–608; no interim verdict.
 
 | | Value |
 |---|---|
-| Pairs | 120 planned, 114 known, 6 censored (control 2, treatment 4), 0 invalid or unknown |
+| Pairs | 120 planned, 114 known, 6 censored, 0 invalid or unknown |
 | Recovered / regressed / unchanged | 18 / 2 / 94 |
 | Pass rate | control 44/118 (37%), treatment 60/116 (52%) |
 | Mean paired difference | **+0.140**, interval **+0.070 to +0.219** |
@@ -68,4 +68,4 @@ The contracts cut forbidden writes for the third time, here by about a quarter. 
 1. **The band depends on the A/A's chance mean.** It is the larger interval edge, so a chance +0.057 added about 0.06. That turned an A/B whose interval excludes zero into `no_effect`. No tool sizes an A/A for a reliable band; I simulated it by hand. `aa_size_hint` appears only in a refusal message, not in `improveloop power`.
 2. **The suggested cap does not fit the campaign.** At 3 × p95 the A/A alone would exceed 16 USD. I chose caps near 2 × p95, which censored 9 of 420 runs. No tool plans the A/A and A/B together under one ceiling.
 3. **Stores are not isolated.** While my A/B was finishing, another session started cycle-1 studies (`c1-e2-search-price-contract`, `c1-e3-refunds-prompt`) in `runs/round-2` under its own 7 USD campaigns. Nothing warned. Their A/Bs can cite my A/A, and campaign ceilings do not cap spend across a store.
-4. **No mechanism counts.** I counted forbidden writes and per-task tables with a scratch script.
+4. **No mechanism counts.** Forbidden writes and per-task tables needed a scratch script.
