@@ -19,13 +19,16 @@ Read the design first, then the results. Choose exactly one decision:
 | Decision | When |
 |---|---|
 | **inconclusive** | Setup was invalid, arms were not matched, the treatment did not reach the arms (`treatment_not_exposed`), the design changed after registration, a guardrail is unknown, or an A/A on the same scope failed. No behavioural claim; fix and register a new study |
-| **preliminary** | Fewer known pairs than the sample floor or than the power check needs, `min_effect` inside the A/A band, or a `pilot` (always capped here). "Preliminary, not a result": register a new, larger study, or stop |
-| **no_effect** | The interval includes zero, or the mean difference is inside the A/A noise band |
-| **reject** | A guardrail failed, the mean difference is below zero, or the whole interval lies below `min_effect` |
-| **promote** | The mean difference beats the noise band, the interval excludes zero and reaches `min_effect`, and every guardrail holds. Goes on to integration and held-out |
+| **preliminary** | Fewer known pairs than the sample floor or than the power check needs, or a `pilot` (always capped here). "Preliminary, not a result": register a new, larger study, or stop |
+| **no_effect** | The interval includes zero |
+| **reject** | A guardrail failed, or the whole interval lies below `min_effect` (below zero: treatment worse) |
+| **promote** | The interval's lower bound is above zero, the mean is at least `min_effect` and every guardrail passes. Goes on to integration and held-out |
+| **no_effect** | Otherwise: a gain, but smaller than the pre-registered `min_effect` |
 
-The first rule that applies wins, in this order. `improveloop.study.verdict`
-computes it; never pick a decision by hand.
+The first rule that applies wins, in this order. The matching A/A is a gate
+(it must exist, and one whose interval excludes zero blocks its scope); it sets
+no band on the mean. `improveloop.study.verdict` computes it; never pick a
+decision by hand.
 
 Report the paired table (recovered, regressed, unchanged, unknown), both
 denominators, censored counts per arm, guardrails, cost (known total plus
@@ -37,7 +40,10 @@ run has a record or an ended job). Earlier, `improveloop study verdict` prints
 an `INTERIM` result that is not logged as the verdict and cannot be cited.
 Afterwards it rechecks the official verdict: a different result prints
 `MISMATCH` and exits 1. Report a mismatch; never replace the verdict or cite a
-later one. Only official verdicts can be promoted.
+later one. A verdict logged under an earlier rule (before 2026-12-01, with the
+A/A band) keeps its decision; the recheck compares its evidence only. To use
+the current rule, register a fresh study. Only official verdicts can be
+promoted.
 
 ## 2. Check staleness
 

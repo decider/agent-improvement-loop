@@ -14,7 +14,7 @@ The demo runs the whole loop on the example airline desk with a scripted desk an
 
 | Study | Change | Decision |
 |---|---|---|
-| A/A | none | `no_effect` (24/24 pairs unchanged; sets the noise band) |
+| A/A | none | `no_effect` (24/24 pairs unchanged; the calibration gate the A/Bs need) |
 | A/B | weak prompt → real fix | `promote` (the 4 cancellation tasks recovered on both seeds, none regressed) |
 | A/B | weak prompt → placebo (friendlier tone, same routing) | `no_effect` |
 
@@ -24,7 +24,7 @@ It prints each verdict and per-arm summary, and writes a review packet to `runs/
 
 ## Every comparison is power-checked
 
-An A/B or integration study declares `min_effect`, the smallest gain worth finding. Before any spend, `improveloop study run` reads the matching A/A, computes the known pairs needed to detect that gain (alpha 0.05 two-sided, power 0.80) and refuses a study too small to succeed, giving the pairs and cost it needs. No flag turns this off; a `pilot` may be underpowered but never decides. `improveloop power` and `improveloop calibrate` size and check studies for free. Details: `docs/study-design.md` (Power).
+An A/B or integration study declares `min_effect`, the smallest gain worth having. It promotes when the paired interval's lower bound is above zero, the mean is at least `min_effect` and every guardrail passes. The matching A/A is a calibration gate: it must exist, and one whose interval excludes zero blocks its scope, but it sets no band on the A/B mean. Before any spend, `improveloop study run` reads that A/A, computes the known pairs needed for the lower bound to clear zero at a true gain of `min_effect` (alpha 0.05 two-sided, power 0.80) and refuses a study too small, giving the pairs and cost it needs. No flag turns this off; a `pilot` may be underpowered but never decides. `improveloop power` and `improveloop calibrate` size and check studies for free. Details: `docs/study-design.md` (Power).
 
 ## How it fits together
 

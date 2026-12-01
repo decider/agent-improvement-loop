@@ -14,19 +14,26 @@ not by what looks interesting now.
 `improveloop.study.verdict` applies these in order; the first that applies wins.
 
 1. **inconclusive.** Invalid setup, unmatched arms, the treatment did not reach
-   the arms, the design changed after registration, an unknown guardrail, or a
-   failed A/A on the same scope. Fix the cause and register a new study.
+   the arms, the design changed after registration, an unknown guardrail, no
+   matching A/A, or a failed A/A on the same scope (the harness is not
+   trustworthy there). Fix the cause and register a new study.
 2. **preliminary.** Fewer known pairs than the floor, or than the power check
-   needs from the matching A/A (`pairs_required`), `min_effect` inside the A/A
-   noise band, or any `pilot`. Register a new, larger study, or stop and log it.
-3. **no_effect.** The interval includes zero, or the mean is inside the A/A
-   noise band.
-4. **reject.** A guardrail failed (a hard invariant breach always counts), the
-   mean is below zero, or the whole interval lies below `min_effect` (the data
-   rule out a gain worth having).
-5. **promote.** Otherwise: a real, useful gain with every guardrail holding.
-   Promotion still needs the integration test on current main, held-out
-   confirmation and a person's approval.
+   needs from the matching A/A (`pairs_required`), or any `pilot`. Register a
+   new, larger study, or stop and log it.
+3. **no_effect.** The interval includes zero.
+4. **reject.** A guardrail failed (a hard invariant breach always counts), or
+   the whole interval lies below `min_effect` (below zero: treatment worse; the
+   data rule out a gain worth having).
+5. **promote.** The interval's lower bound is above zero, the mean is at least
+   `min_effect` and every guardrail passes. Promotion still needs the
+   integration test on current main, held-out confirmation and a person's
+   approval.
+6. **no_effect.** Otherwise: a positive gain below `min_effect`, the smallest
+   gain worth having.
+
+The A/A sets no band on the A/B mean: the paired interval already carries the
+noise. Until 2026-12-01 the mean also had to clear the A/A interval's edge,
+which counted the noise twice (round 2, `docs/round-2.md`).
 
 ## Integrity
 
@@ -36,7 +43,8 @@ not by what looks interesting now.
 - The official verdict stands; a recheck that differs is a mismatch
   to report, never a replacement.
 - `improveloop calibrate AA` shows how often this rule promotes at zero effect
-  and how often it detects a given effect at a given number of pairs.
+  and how often it detects a given effect at a given number of pairs. At a true
+  effect of exactly `min_effect` the mean test passes about half the time.
 
 ## Reading the numbers
 

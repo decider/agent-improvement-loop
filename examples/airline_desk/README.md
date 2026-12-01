@@ -4,7 +4,7 @@ Study designs for the multi-agent airline desk (`products/airline_desk`). Each d
 
 | Design | Kind | Change | Expected decision |
 |---|---|---|---|
-| `1-aa-weak.yaml` | A/A | none (weak prompt against itself) | `no_effect`; sets the noise band |
+| `1-aa-weak.yaml` | A/A | none (weak prompt against itself) | `no_effect`; the calibration gate for the A/Bs |
 | `2-ab-fix.yaml` | A/B | `prompts.triage`: weak → `triage_seeded_fixed.md` | `promote` |
 | `3-ab-placebo.yaml` | A/B | `prompts.triage`: weak → `triage_seeded_placebo.md` | `no_effect` (or `reject`) |
 

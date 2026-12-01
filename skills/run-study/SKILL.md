@@ -30,9 +30,9 @@ Submit the A/A pairs, grade them and log the A/A verdict before registering
 the A/B: A/A evidence counts only if its verdict was logged first. If the A/A
 interval excludes zero (reason `aa_interval_excludes_zero`; there is no
 separate tolerance field), stop: the study is invalid until grading or setup is
-fixed. Do not run A/B on a pipeline that fails A/A. A clean A/A sets the noise
-band and the per-pair spread for later A/Bs; size the A/B with
-`improveloop power --study AA`.
+fixed. Do not run A/B on a pipeline that fails A/A. A clean A/A gives the
+per-pair spread for later A/Bs (it sets no band on their mean); size the A/B
+with `improveloop power --study AA`.
 
 ## 3. Submit all arms together
 
@@ -87,7 +87,7 @@ and is not new behavioural evidence.
 ```text
 study_id, design hash, revisions run
 per arm: runs planned / known / censored / invalid / unknown / missing (with reasons)
-A/A result: decision and interval (does it include zero?), noise band
+A/A result: decision and interval (does it include zero?), half-width
 spend: known total per arm, count of unknown costs, reservations still open
 anomalies: duplicates, stuck jobs, setup fixes, grader issues
 ```

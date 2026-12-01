@@ -60,7 +60,7 @@ and what I did instead. Most important first.
 10. **A/A "tolerance" has no field.** The adopt and design skills say an A/A fails "beyond tolerance", but `StudyDesign`
     has no tolerance; the verdict tests whether the interval excludes zero.
     *Instead:* wrote "any pair differs, or the interval excludes zero" in `disproved_if`.
-    *Status:* **Fixed:** the adopt, design-study and run-study skills and `docs/study-design.md` say tolerance is the "interval includes zero" rule plus the A/A noise band, with no separate field.
+    *Status:* **Fixed:** the adopt, design-study and run-study skills and `docs/study-design.md` say tolerance is the "interval includes zero" rule plus the A/A noise band, with no separate field. (The band was retired on 2026-12-01: the A/A is now a calibration gate only; see `docs/study-design.md`.)
 11. **Installing a new product package is undocumented.**
     *Instead:* copied `uv pip install --python .venv --no-deps -e products/...` from the Makefile. `--project-path` is in
     `--help` only.

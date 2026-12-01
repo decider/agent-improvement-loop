@@ -2,7 +2,7 @@
 study_id: desk-aa-weak
 kind: aa
 hypothesis: >-
-  Running the weak triage prompt twice gives the same results; this sets the noise band.
+  Running the weak triage prompt twice gives the same results; this is the calibration gate for the A/Bs.
 delta: {}
 base_config:
   prompts.triage: triage_seeded_misroute.md

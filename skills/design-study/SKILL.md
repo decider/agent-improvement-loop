@@ -28,7 +28,8 @@ spend and refuses on any problem.
 4. **Primary metric and min_effect.** One metric that tests the mechanism:
    `primary.check` names a grader result (for example `product:reward`), with
    its denominator. `min_effect` (required for `ab` and `integration`) is the
-   smallest gain worth finding; it sizes the study (see Power below).
+   smallest gain worth having: promote needs the mean to reach it. It also
+   sizes the study (see Power below).
 5. **Guardrails.** Other outcome checks and invariants, cost per run, latency and
    steps, each with a tolerance (`max_regression`). `cost_per_pair` is
    required. Hard invariants (safety, data integrity, permissions) block
@@ -36,11 +37,11 @@ spend and refuses on any problem.
    of unknowns.
 6. **A/A first.** Run control against control (`kind: aa`) over the A/B's
    scenarios or a superset, with the same graders and primary check, and decide
-   it before registering the A/B: later A/As do not count. Tolerance has no
-   field: an A/A fails when its paired interval excludes zero, and a clean A/A
-   sets the noise band and the per-pair spread for later A/Bs. A failed A/A
-   means grading or setup is not deterministic, or the arms are not matched.
-   Fix before A/B.
+   it before registering the A/B: later A/As do not count. It is a calibration
+   gate, not a hurdle: it fails when its paired interval excludes zero (which
+   blocks A/Bs on its scenarios), and it gives the per-pair spread that sizes
+   later A/Bs. It sets no band on the A/B mean. A failed A/A means grading or
+   setup is not deterministic, or the arms are not matched. Fix before A/B.
 7. **Sample floor and expansion.** See below. Declare the expansion rule and its
    ceiling now.
 8. **Held-out cases.** Reserved `heldout` scenarios run once per frozen
@@ -60,22 +61,27 @@ Template: [design template](references/design-template.md).
 
 ## Power
 
-`improveloop study run` refuses an `ab` or `integration` design that cannot
-detect its `min_effect` at alpha 0.05 two-sided and power 0.80. It sizes with
-the larger of the matching A/A's per-pair spread and the spread a true effect
-implies (`s^2 = q + d - d^2`, `q` an upper bound on A/A discordance), and
-counts the A/A noise band. No flag turns it off. Size it first:
+`improveloop study run` refuses an `ab` or `integration` design too small for
+the interval's lower bound to clear zero at a true effect of `min_effect`
+(alpha 0.05 two-sided, power 0.80). It sizes with the larger of the matching
+A/A's per-pair spread and the spread a true effect implies (`s^2 = q + d -
+d^2`, `q` an upper bound on A/A discordance). No flag turns it off. Size it
+first:
 
 1. `improveloop power --study AA --min-effect 0.1 0.15 0.2 --root runs/` prints
    the known pairs and cost for each effect, and the smallest effect a given
    number of pairs detects (`--pairs 45`). Before any A/A, give
    `--pass-rate` or `--discordance` instead.
-2. If `min_effect` is inside the A/A band, no size works: run a larger A/A or
-   pick a larger effect. Dilution counts: guardrail tasks that the change
-   cannot help shrink the effect per pair.
-3. Set `limits.max_cost_usd` to the value `power` suggests (3 x the A/A's 95th
+2. Promote also needs the mean to reach `min_effect`, so a true gain of
+   exactly `min_effect` is promoted only about half the time; `power` prints
+   the gain promoted 80% of the time (about 1.3 x `min_effect`). Set
+   `min_effect` below the gain you expect. Dilution counts: guardrail tasks
+   that the change cannot help shrink the effect per pair.
+3. `power` also prints the A/A pairs that make the A/A a useful check (interval
+   half-width at most `min_effect / 2`).
+4. Set `limits.max_cost_usd` to the value `power` suggests (3 x the A/A's 95th
    percentile run cost), so reservations fit a correctly sized study.
-4. No A/A yet, or only a hunch? Run a `kind: pilot` design: it estimates the
+5. No A/A yet, or only a hunch? Run a `kind: pilot` design: it estimates the
    spread cheaply, but its verdict is capped at `preliminary`.
 
 ## Sample floors
