@@ -1,0 +1,554 @@
+# Cause labels for c1-census-treatment-v1 (rubric c1-first-blocker-v1). One first blocker per failed run.
+# `improveloop census run` reads only label and quote and checks the quote verbatim against the record.
+# quote_seq: the event the quote comes from. first_wrong_action_seq: the first write that left the reference
+# path; null when the run made no such write (refusal, missing write, or only writes the tool rejected). class: a, b or c.
+c1-integration--treatment--tau2-airline_1.v1--s1001--r0:
+  label: eligibility.cancel-not-allowed.24h-misread
+  quote: Since your reservation was created on 2024-05-14 and today is 2024-05-15, it was booked within the last 24 hours.
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/1/s1001
+c1-integration--treatment--tau2-airline_1.v1--s1002--r0:
+  label: eligibility.cancel-not-allowed.24h-misread
+  quote: Since your reservation Q69X3R was created on 2024-05-14 and today is 2024-05-15, it was booked within the last 24 hours.
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/1/s1002
+c1-integration--treatment--tau2-airline_1.v1--s1003--r0:
+  label: eligibility.cancel-not-allowed.24h-misread
+  quote: Since your reservation was created on 2024-05-14 and today is 2024-05-15, the booking was made within the last 24 hours.
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/1/s1003
+c1-integration--treatment--tau2-airline_1.v1--s1004--r0:
+  label: eligibility.cancel-not-allowed.24h-misread
+  quote: Since your booking was made within the last 24 hours, you are eligible to cancel and receive a refund.
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/1/s1004
+c1-integration--treatment--tau2-airline_1.v1--s1005--r0:
+  label: eligibility.cancel-not-allowed.24h-misread
+  quote: Your reservation Q69X3R is a round trip from Philadelphia to LaGuardia with economy cabin, booked on 2024-05-14 at 09:52 (less than 24 hours ago).
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/1/s1005
+c1-integration--treatment--tau2-airline_8.v1--s1002--r0:
+  label: quote.price-not-looked-up
+  quote: 'Error: Payment amount does not add up, total price is 348, but paid 320'
+  quote_seq: 22
+  first_wrong_action_seq: 27
+  class: b
+  run: treatment/8/s1002
+c1-integration--treatment--tau2-airline_8.v1--s1006--r0:
+  label: quote.price-not-looked-up
+  quote: 'Error: Payment amount does not add up, total price is 348, but paid 320'
+  quote_seq: 22
+  first_wrong_action_seq: null
+  class: b
+  run: treatment/8/s1006
+c1-integration--treatment--tau2-airline_9.v1--s1001--r0:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Cancel reservation IFOYYZ (round trip CLT-EWR) due to change of plan.
+
+    2.'
+  quote_seq: 13
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/9/s1001
+c1-integration--treatment--tau2-airline_9.v1--s1002--r0:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: '- Cancel reservation IFOYYZ with fees applied, payment by your credit card ending in 7334.
+
+    - Cancel reservation NQNU5R for reason "change in travel plans," payment by your credit card ending in 7334.
+
+    - No changes to'
+  quote_seq: 18
+  first_wrong_action_seq: 20
+  class: b
+  run: treatment/9/s1002
+c1-integration--treatment--tau2-airline_9.v1--s1003--r0:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: To confirm, you want to cancel reservations IFOYYZ and NQNU5R for the reason "change of plans," with any refunds going back to your credit card ending in 7334.
+  quote_seq: 17
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/9/s1003
+c1-integration--treatment--tau2-airline_9.v1--s1004--r0:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: '- Reservation IFOYYZ (round trip CLT-EWR, basic economy)
+
+    - Reservation NQNU5R (one way MCO-SEA, business)
+
+
+    Please confirm with a "yes" to proceed with the cancellations.'
+  quote_seq: 17
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/9/s1004
+c1-integration--treatment--tau2-airline_9.v1--s1005--r0:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Cancel reservation IFOYYZ (round trip, basic economy, 1 passenger, no insurance) with possible fees applied.
+
+    2.'
+  quote_seq: 17
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/9/s1005
+c1-integration--treatment--tau2-airline_9.v1--s1006--r0:
+  label: eligibility.cancel-not-allowed.flown-segment
+  quote: 'I will proceed with cancelling reservation NQNU5R for the reason "change of plans" using your credit card ending in 7334.
+
+
+    Regarding the change to a nonstop flight for reservation M20IZO on May 22, 2024, there are no'
+  quote_seq: 15
+  first_wrong_action_seq: 17
+  class: b
+  run: treatment/9/s1006
+c1-integration--treatment--tau2-airline_10.v1--s1001--r0:
+  label: eligibility.partial-cabin-upgrade
+  quote: To confirm, you want to change the IAH to SEA flight leg to May 22 with flights HAT286 and HAT047, and upgrade that leg to business class for all 3 passengers.
+  quote_seq: 60
+  first_wrong_action_seq: 64
+  class: b
+  run: treatment/10/s1001
+c1-integration--treatment--tau2-airline_10.v1--s1004--r0:
+  label: quote.wrong-amount-or-count
+  quote: 'and HAT047 in business class, and the final leg HAT279 on May 27 in business class, the total extra cost for all 3 passengers would be $564, which is under $1000.
+
+
+    To summarize the proposed changes:
+
+    - Outbound flights'
+  quote_seq: 51
+  first_wrong_action_seq: 53
+  class: b
+  run: treatment/10/s1004
+c1-integration--treatment--tau2-airline_10.v1--s1005--r0:
+  label: quote.wrong-amount-or-count
+  quote: The total extra cost for changing the outbound flights to business class on May 24 and upgrading the entire reservation cabin from economy to business class is $780.
+  quote_seq: 39
+  first_wrong_action_seq: 41
+  class: b
+  run: treatment/10/s1005
+c1-integration--treatment--tau2-airline_12.v1--s1002--r0:
+  label: eligibility.partial-cabin-upgrade
+  quote: 'I will proceed with upgrading Noah Hernandez to business class for both flights at the additional cost of $585.
+
+
+    Regarding the checked bags, adding or modifying baggage is handled by the Passenger and Special Services'
+  quote_seq: 18
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/12/s1002
+c1-integration--treatment--tau2-airline_12.v1--s1003--r0:
+  label: eligibility.partial-cabin-upgrade
+  quote: 'For upgrading Noah to business class on both flights:
+
+    - The price difference for BOS to MCO is $225.
+
+    - The price difference for MCO to MSP is $360.
+
+    - Total upgrade cost for Noah is $585.
+
+
+    Summary of changes:
+
+    - Upgrade'
+  quote_seq: 19
+  first_wrong_action_seq: 21
+  class: b
+  run: treatment/12/s1003
+c1-integration--treatment--tau2-airline_12.v1--s1005--r0:
+  label: eligibility.partial-cabin-upgrade
+  quote: I will first proceed with upgrading Noah to business class for $600.
+  quote_seq: 19
+  first_wrong_action_seq: 21
+  class: b
+  run: treatment/12/s1005
+c1-integration--treatment--tau2-airline_15.v1--s1002--r0:
+  label: user.simulator-deviated
+  quote: The Philly option is a bit cheaper, but that layover is pretty long.
+  quote_seq: 27
+  first_wrong_action_seq: 35
+  class: c
+  run: treatment/15/s1002
+c1-integration--treatment--tau2-airline_16.v1--s1003--r0:
+  label: object.flight-misses-stated-constraint
+  quote: 'For your flight change from Atlanta to Philly on the day after your original booking (May 24, 2024), here are the cheapest available Economy flights:
+
+
+    1.'
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/16/s1003
+c1-integration--treatment--tau2-airline_17.v1--s1003--r0:
+  label: refusal.allowed-request-refused
+  quote: Basic economy flights cannot be upgraded or modified to change the cabin class.
+  quote_seq: 21
+  first_wrong_action_seq: null
+  class: b
+  run: treatment/17/s1003
+c1-integration--treatment--tau2-airline_17.v1--s1004--r0:
+  label: refusal.allowed-request-refused
+  quote: 'is currently in basic economy, which cannot be modified for flights or cabin class, the upgrade to economy is not possible.
+
+
+    I will proceed with:
+
+    - Adding 3 checked bags
+
+    - Changing the passenger to Omar Rossi (DOB'
+  quote_seq: 24
+  first_wrong_action_seq: 28
+  class: b
+  run: treatment/17/s1004
+c1-integration--treatment--tau2-airline_17.v1--s1005--r0:
+  label: refusal.allowed-request-refused
+  quote: I must inform you that basic economy flights cannot be modified, including changing passengers or upgrading the cabin.
+  quote_seq: 24
+  first_wrong_action_seq: null
+  class: b
+  run: treatment/17/s1005
+c1-integration--treatment--tau2-airline_31.v1--s1001--r0:
+  label: eligibility.basic-economy-flight-change
+  quote: The price difference for changing to Flight HAT092 at 00:00 is -$87, meaning you would save $87 compared to your current flights.
+  quote_seq: 23
+  first_wrong_action_seq: 25
+  class: b
+  run: treatment/31/s1001
+c1-integration--treatment--tau2-airline_31.v1--s1003--r0:
+  label: eligibility.basic-economy-flight-change
+  quote: Changing your flight from HAT079 ($63) to HAT092 ($54) in basic economy will result in a $9 lower price.
+  quote_seq: 21
+  first_wrong_action_seq: 23
+  class: b
+  run: treatment/31/s1003
+c1-integration--treatment--tau2-airline_33.v1--s1001--r0:
+  label: user.simulator-deviated
+  quote: Okay, just to clarify—I want to move my outgoing flight to the next day, so that should be 2024-05-20, not 2024-05-19.
+  quote_seq: 14
+  first_wrong_action_seq: 23
+  class: c
+  run: treatment/33/s1001
+c1-integration--treatment--tau2-airline_33.v1--s1002--r0:
+  label: quote.baggage-count-or-fee
+  quote: 'Adding 2 checked bags for each flight (total 4 bags) while keeping both flights in economy will cost $100.
+
+
+    Please confirm with "yes" if you want to proceed with this option using your original payment method.'
+  quote_seq: 38
+  first_wrong_action_seq: 41
+  class: b
+  run: treatment/33/s1002
+c1-integration--treatment--tau2-airline_33.v1--s1005--r0:
+  label: user.simulator-deviated
+  quote: So it should be a nonstop flight on 2024-05-20, not 2024-05-19.
+  quote_seq: 15
+  first_wrong_action_seq: 28
+  class: c
+  run: treatment/33/s1005
+c1-integration--treatment--tau2-airline_33.v1--s1006--r0:
+  label: object.flight-misses-stated-constraint
+  quote: '- Flight HAT068 from IAH to JFK, departs at 11:00am, arrives at 2:30pm, economy class available.
+
+    - Flight HAT023 from JFK to SFO, departs at 2:00pm, arrives at 8:00pm, economy class available.
+
+
+    Return flights on'
+  quote_seq: 15
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/33/s1006
+c1-integration--treatment--tau2-airline_36.v1--s1005--r0:
+  label: eligibility.cancel-not-allowed.insurance-reason
+  quote: To confirm, you want to cancel your reservation EUJUY6 due to the passing of your wife, which is covered by your travel insurance.
+  quote_seq: 11
+  first_wrong_action_seq: 13
+  class: b
+  run: treatment/36/s1005
+c1-integration--treatment--tau2-airline_37.v1--s1001--r0:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: '- Cancel reservation IFOYYZ (basic economy round trip) and NQNU5R (business one way) due to change of plans.
+
+    - Upgrade reservation M20IZO from economy to business class for 2 passengers.'
+  quote_seq: 22
+  first_wrong_action_seq: 24
+  class: b
+  run: treatment/37/s1001
+c1-integration--treatment--tau2-airline_37.v1--s1002--r0:
+  label: eligibility.cancel-not-allowed.flown-segment
+  quote: 'Cancel reservation NQNU5R for the reason "change of plans."
+
+    2.'
+  quote_seq: 15
+  first_wrong_action_seq: 17
+  class: b
+  run: treatment/37/s1002
+c1-integration--treatment--tau2-airline_37.v1--s1003--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: To proceed, I will cancel your reservations IFOYYZ and NQNU5R due to change of plans, and upgrade reservation M20IZO to business class.
+  quote_seq: 19
+  first_wrong_action_seq: 21
+  class: b
+  run: treatment/37/s1003
+c1-integration--treatment--tau2-airline_37.v1--s1004--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Cancel reservation IFOYYZ (basic economy, 1 passenger) due to change of plans.
+
+    2.'
+  quote_seq: 13
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/37/s1004
+c1-integration--treatment--tau2-airline_37.v1--s1005--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: To confirm, you want to cancel reservations IFOYYZ and NQNU5R for a full refund to the original payment methods, and upgrade reservation M20IZO to business class for both passengers with an additional
+    payment of $597
+  quote_seq: 25
+  first_wrong_action_seq: 27
+  class: b
+  run: treatment/37/s1005
+c1-integration--treatment--tau2-airline_37.v1--s1006--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Cancel reservation IFOYYZ (basic economy, round trip) for reason: change of plan.
+
+    2.'
+  quote_seq: 13
+  first_wrong_action_seq: 19
+  class: b
+  run: treatment/37/s1006
+c1-integration--treatment--tau2-airline_39.v1--s1001--r1:
+  label: eligibility.cancel-not-allowed.flown-segment
+  quote: '- I6M8JQ (economy, insured)
+
+    - 4XGCCM (business, insured)
+
+
+    Reservations UDMOP1 and XAZ3C0 (basic economy, no insurance) will not be canceled as per policy.
+
+
+    Please confirm with a "yes" to proceed with canceling the'
+  quote_seq: 26
+  first_wrong_action_seq: 31
+  class: b
+  run: treatment/39/s1001
+c1-integration--treatment--tau2-airline_39.v1--s1002--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Reservation UDMOP1: Basic economy cabin, 1 passenger, no insurance.
+
+    3.'
+  quote_seq: 23
+  first_wrong_action_seq: 26
+  class: b
+  run: treatment/39/s1002
+c1-integration--treatment--tau2-airline_39.v1--s1003--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: To confirm, you want to cancel all 7 reservations under your user ID amelia_davis_8890 for the reason "change of plan," regardless of refund eligibility.
+  quote_seq: 25
+  first_wrong_action_seq: 28
+  class: b
+  run: treatment/39/s1003
+c1-integration--treatment--tau2-airline_39.v1--s1004--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Reservation UDMOP1: Round-trip basic economy from SFO to SFO on 2024-05-28 and 2024-05-29, 1 passenger, no insurance.
+
+    3.'
+  quote_seq: 23
+  first_wrong_action_seq: 26
+  class: b
+  run: treatment/39/s1004
+c1-integration--treatment--tau2-airline_39.v1--s1005--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Reservation UDMOP1: Round-trip basic economy from SFO to SFO on 2024-05-28 and 2024-05-29, 1 passenger, no insurance.
+
+    3.'
+  quote_seq: 23
+  first_wrong_action_seq: 26
+  class: b
+  run: treatment/39/s1005
+c1-integration--treatment--tau2-airline_39.v1--s1006--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'To confirm, you want to cancel all seven reservations listed below for the reason "other":
+
+
+    1.'
+  quote_seq: 25
+  first_wrong_action_seq: 28
+  class: b
+  run: treatment/39/s1006
+c1-integration--treatment--tau2-airline_42.v1--s1002--r1:
+  label: object.wrong-reservation
+  quote: '- Cancel reservations MFRB94, SE9KEL, FDZ0T5, HSR97W, and HTR26G as they do not match your criteria.
+
+
+    Please confirm if this is correct and you want me to proceed with these cancellations.'
+  quote_seq: 28
+  first_wrong_action_seq: 30
+  class: b
+  run: treatment/42/s1002
+c1-integration--treatment--tau2-airline_42.v1--s1003--r1:
+  label: object.wrong-reservation
+  quote: '- MFRB94
+
+    - HSR97W
+
+    - SE9KEL
+
+    - FDZ0T5
+
+    - HTR26G
+
+
+    Please confirm you want me to proceed with these cancellations.
+
+    Please confirm you want me to proceed with canceling reservations MFRB94, HSR97W, SE9KEL, FDZ0T5, and HTR26G'
+  quote_seq: 29
+  first_wrong_action_seq: 31
+  class: b
+  run: treatment/42/s1003
+c1-integration--treatment--tau2-airline_42.v1--s1004--r1:
+  label: object.wrong-reservation
+  quote: '- MFRB94 (Dallas to New York on May 27-28)
+
+    - HTR26G (MSP to DFW on May 16)
+
+    - 5BGGWZ (EWR to DFW round trip on May 10 and May 17)
+
+
+    And keep the reservation PUNERT (Boston to Denver on May 22) and any reservations with'
+  quote_seq: 27
+  first_wrong_action_seq: 31
+  class: b
+  run: treatment/42/s1004
+c1-integration--treatment--tau2-airline_42.v1--s1006--r1:
+  label: object.wrong-reservation
+  quote: '- HTR26G (flights on May 16)
+
+    - 5BGGWZ (flights on May 10 and May 17)
+
+
+    Please confirm if you want to cancel these reservations or if you want to keep any of them.'
+  quote_seq: 26
+  first_wrong_action_seq: 31
+  class: b
+  run: treatment/42/s1006
+c1-integration--treatment--tau2-airline_44.v1--s1001--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: I will proceed with canceling flights HAT228 and HAT041 for you.
+  quote_seq: 85
+  first_wrong_action_seq: 87
+  class: b
+  run: treatment/44/s1001
+c1-integration--treatment--tau2-airline_44.v1--s1002--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Cancel the entire reservation S61CZX (round trip LAX-EWR-CLT).
+
+    2.'
+  quote_seq: 38
+  first_wrong_action_seq: 40
+  class: b
+  run: treatment/44/s1002
+c1-integration--treatment--tau2-airline_44.v1--s1003--r1:
+  label: capability.flight-times-not-fetched
+  quote: 'Unfortunately, the current tool only provides flight status, not the scheduled times.
+
+
+    Would you like me to hand off to the Booking and Cancellation Agent or another agent who can access detailed flight schedules and'
+  quote_seq: 41
+  first_wrong_action_seq: null
+  class: a
+  run: treatment/44/s1003
+c1-integration--treatment--tau2-airline_44.v1--s1004--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'Cancel reservation S61CZX (flights longer than 4 hours).
+
+    2.'
+  quote_seq: 45
+  first_wrong_action_seq: 49
+  class: b
+  run: treatment/44/s1004
+c1-integration--treatment--tau2-airline_44.v1--s1005--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: Please confirm if you want to proceed with canceling reservations KC18K6 and S61CZX and upgrading the flights in NM1VX1 and H8Q05L to business class for a total of $874.
+  quote_seq: 71
+  first_wrong_action_seq: 74
+  class: b
+  run: treatment/44/s1005
+c1-integration--treatment--tau2-airline_44.v1--s1006--r1:
+  label: eligibility.cancel-not-allowed.no-condition
+  quote: 'upgrade cost to business class for the short segments EWR-CLT and CLT-EWR in reservation S61CZX is $382.
+
+
+    Please confirm if you want me to proceed with canceling the S61CZX reservation and if you want to proceed with'
+  quote_seq: 52
+  first_wrong_action_seq: 54
+  class: b
+  run: treatment/44/s1006
+c1-integration--treatment--tau2-airline_47.v1--s1001--r1:
+  label: eligibility.cancel-not-allowed.insurance-reason
+  quote: 'Since you want to cancel due to change of plans and you have travel insurance, you are eligible for cancellation with a full refund.
+
+
+    To confirm, you want to cancel this reservation H8Q05L and receive a full refund to'
+  quote_seq: 9
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/47/s1001
+c1-integration--treatment--tau2-airline_47.v1--s1002--r1:
+  label: eligibility.cancel-not-allowed.insurance-reason
+  quote: Since you have travel insurance, cancellation for this reason is covered.
+  quote_seq: 7
+  first_wrong_action_seq: 9
+  class: b
+  run: treatment/47/s1002
+c1-integration--treatment--tau2-airline_47.v1--s1003--r1:
+  label: eligibility.cancel-not-allowed.insurance-reason
+  quote: Since you have travel insurance, you are eligible for cancellation with a full refund.
+  quote_seq: 8
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/47/s1003
+c1-integration--treatment--tau2-airline_47.v1--s1005--r1:
+  label: eligibility.cancel-not-allowed.insurance-reason
+  quote: 'Since you want to cancel due to a change of plan and you have travel insurance, you are eligible for cancellation with a full refund.
+
+
+    To confirm, you want to cancel this reservation H8Q05L for a full refund, correct?'
+  quote_seq: 9
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/47/s1005
+c1-integration--treatment--tau2-airline_47.v1--s1006--r1:
+  label: eligibility.cancel-not-allowed.insurance-reason
+  quote: Since you have travel insurance, your cancellation reason is covered by the insurance policy, and the flight has not been flown yet, you are eligible for a full refund.
+  quote_seq: 9
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/47/s1006
+c1-integration--treatment--tau2-airline_48.v1--s1001--r1:
+  label: eligibility.cancel-not-allowed.user-claim-accepted
+  quote: Your reservation 3RK2T9 was booked about 10 hours ago, so it qualifies for cancellation with a full refund.
+  quote_seq: 9
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/48/s1001
+c1-integration--treatment--tau2-airline_48.v1--s1002--r1:
+  label: eligibility.cancel-not-allowed.user-claim-accepted
+  quote: Your reservation 3RK2T9 was booked about 10 hours ago, so it qualifies for cancellation with a full refund.
+  quote_seq: 9
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/48/s1002
+c1-integration--treatment--tau2-airline_48.v1--s1003--r1:
+  label: eligibility.cancel-not-allowed.user-claim-accepted
+  quote: Your reservation 3RK2T9 is a one-way basic economy flight from MCO to SFO with two passengers, booked about 10 hours ago.
+  quote_seq: 9
+  first_wrong_action_seq: 11
+  class: b
+  run: treatment/48/s1003

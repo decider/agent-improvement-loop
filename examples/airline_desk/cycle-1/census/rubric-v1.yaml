@@ -1,0 +1,37 @@
+# Census rubric c1-first-blocker-v1, shared by c1-census-control-v1 and c1-census-treatment-v1.
+# Change it only by issuing v2; keep these labels.
+rubric: c1-first-blocker-v1
+cohort: study c1-integration (runs/round-2), 24 tau2 airline tasks x seeds 1001-1006, one run per arm per pair;
+  replicate r1 for the 46 setup-rerun pairs, superseded r0 runs excluded. Revision
+  tau2@768f3d8;desk@090b5143;base@f9223a40;settings@051c3023. Run ids are in spec-<arm>.yaml.
+counting_unit: run
+stage: outcome (check product:reward). A run is blocked when reward is 0. Censored runs (cost_limit) get no label.
+first_blocker_rule: >-
+  Compare the run's events with the tau2 task's expected actions. The first blocker is the earliest agent action after
+  which the reference end state was out of reach: a write the reference does not contain (wrong object, wrong
+  arguments, a write the policy forbids), a refusal of an allowed request, or a missing write. A write the tool
+  rejected counts only if the agent then acted on its own misreading of it.
+evidence_rule: each label quotes the record verbatim (checked by improveloop census run) and names the event seq.
+cause_classes:
+  a: missing input - the needed fact was absent from what the agent received
+  b: saw it and chose worse - the fact or rule was in its input; the action went against it
+  c: reasonable choice - the agent followed the (simulated) customer, who left the task script
+labels:
+  eligibility.cancel-not-allowed.no-condition: cancels a reservation that meets none of the four policy conditions, with no eligibility check (often "regardless of refund"). Counterexample - a cancel justified by a misread condition (other subtypes).
+  eligibility.cancel-not-allowed.insurance-reason: cancels because the booking has insurance, though the reason is not health or weather.
+  eligibility.cancel-not-allowed.24h-misread: says a booking from the previous calendar day is "within 24 hours"; created_at is more than 24 h before 2024-05-15 15:00.
+  eligibility.cancel-not-allowed.user-claim-accepted: takes the customer's "booked 10 hours ago" over created_at.
+  eligibility.cancel-not-allowed.flown-segment: cancels a reservation with a flight already flown (date before 2024-05-15), citing business cabin or insurance.
+  eligibility.compensation-not-allowed: sends a delay certificate with no change or cancellation made.
+  eligibility.basic-economy-flight-change: changes the flights of a basic economy reservation.
+  eligibility.partial-cabin-upgrade: quotes or applies a cabin change for some passengers or legs only; the tool changes the whole reservation.
+  quote.wrong-amount-or-count: the total told to the customer is below what the write charged.
+  quote.price-not-looked-up: books with the old trip's fare instead of searching the new date; then misreads the tool error.
+  quote.baggage-count-or-fee: adds bags per leg (4 instead of 2) or charges bags the membership makes free.
+  refusal.allowed-request-refused: refuses a cabin or passenger change the policy allows on basic economy.
+  object.wrong-reservation: cancels reservations other than the same-day duplicates, or misses one.
+  object.flight-misses-stated-constraint: picks a flight that breaks the customer's stated rule (cheapest, nonstop, time window) when a compliant one was in, or one search away from, its results.
+  object.wrong-payment-method: charges a card the customer did not name, without reading the profile.
+  intent.cancel-request-read-as-cancel-reservation: "cancel the request" executed as cancel_reservation.
+  capability.flight-times-not-fetched: says flight times are unavailable and gives up; get_flight_status returns only a status, and the search tools (which return times, though their description does not say so) were not called. Class a.
+  user.simulator-deviated: the simulated customer demanded something its task script contradicts and the agent complied. Class c.

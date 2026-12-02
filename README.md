@@ -39,7 +39,7 @@ One cycle:
 5. **Integrate.** Bundle only the promoted changes in one integration study on the whole cohort, a no-harm check. If it passes, write them into the product. Log the losers with their numbers, so nobody retries them blind.
 6. **Rerun.** The product has changed, so the next cycle starts from a fresh census. The integration's treatment arm already is that rerun; the next cycle's A/Bs need an A/A on the new revision.
 
-Run the experiments of one cycle at the same time, and cycles one after another. `docs/cycles.md` shows two cycles on the airline desk with the real numbers.
+Run the experiments of one cycle at the same time, and cycles one after another. `docs/cycles.md` shows one full cycle on the airline desk with the real numbers: three fixes tested, two dropped, one integrated, and the pass rate up from 43% to 56% on all 24 tasks.
 
 ## Speeding up iteration with checkpoints
 
