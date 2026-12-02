@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..store import Store
-from .baseline import first_verdicts, grader_version_of
+from .baseline import grader_version_of, official_heads
 from .design import StudyDesign, load_design
 
 
@@ -44,7 +44,7 @@ def integration_problems(store: Store, design: StudyDesign, *, revision: str | N
     stores without one, the same evaluator version."""
     if design.kind != "integration" or not design.integrates:
         return []
-    official = first_verdicts(store)
+    official = official_heads(store)
     problems: list[str] = []
     deltas: dict[str, dict[str, Any]] = {}
     for sid in design.integrates:

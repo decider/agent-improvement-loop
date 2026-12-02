@@ -80,7 +80,7 @@ def test_censored_invalid_and_unknown_pairs_are_counted_apart(tmp_path):
     run_study(store, design(), outcome)
     v = verdict(store, "st1")
     assert v.counts == {"recovered": 1, "regressed": 0, "unchanged": 0, "unknown": 1, "censored": 2,
-                        "invalid": 2, "pending": 0}
+                        "invalid": 2, "pending": 0, "superseded": 0}
     assert sum(v.counts.values()) == 6 and v.n == 1
 
 

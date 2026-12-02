@@ -2,7 +2,9 @@
 
     improveloop study run DESIGN.yaml --project MODULE --root runs/ [--campaign C --max-usd N --workers 4]
                           [--changed-from GIT_REF]   (parent_revision: CURRENT is filled from the product)
-    improveloop study verdict STUDY --root runs/   (the first logged verdict stands; later calls recheck it)
+    improveloop study verdict STUDY --root runs/   (the official verdict stands; later calls recheck it)
+    improveloop study rerun STUDY --project MODULE --root runs/ --reason TEXT [--campaign C --max-usd N --workers 4]
+                            [--dry-run]   (reruns pairs a setup fault crashed, on the record; see skills/run-study)
     improveloop power (--study AA_STUDY --root runs/ | --pass-rate P | --discordance Q | --sd S)
                       [--min-effect D ...] [--pairs N ...] [--cost-per-run USD] [--harm-margin H ...]
     improveloop calibrate AA_STUDY --root runs/ [--effects D ...] [--pairs N ...] [--min-effect D] [--seed 0]
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,9 +32,9 @@ import yaml
 
 from .grading import write_review_packet
 from .levers import load_levers
-from .loop import as_dict, load_design_file, load_project, run_study
+from .loop import Project, as_dict, load_design_file, load_project, rerun_as_dict, rerun_setup_faults, run_study
 from .store import Store
-from .study import (CensusSpec, calibrate_study, compute_verdict, explicit_variance, first_verdicts, power_report,
+from .study import (CensusSpec, calibrate_study, compute_verdict, explicit_variance, official_heads, power_report,
                     rechecks, register_census, run_census, run_costs, summarize_study, variance_of, verdict)
 from .study.design import POWER, load_design
 
@@ -48,10 +51,14 @@ def changed_paths(source_dir: str | Path, ref: str) -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
-def cmd_study_run(args: argparse.Namespace) -> int:
+def _load(args: argparse.Namespace) -> Project:
     if args.project_path:
         sys.path.insert(0, str(Path(args.project_path).resolve()))
-    project = load_project(args.project)
+    return load_project(args.project)
+
+
+def cmd_study_run(args: argparse.Namespace) -> int:
+    project = _load(args)
     changed = None
     if args.changed_from:
         try:
@@ -66,14 +73,30 @@ def cmd_study_run(args: argparse.Namespace) -> int:
     return 1 if result.problems else 0
 
 
+def cmd_study_rerun(args: argparse.Namespace) -> int:
+    project = _load(args)
+    by = args.by or os.environ.get("USER") or os.environ.get("USERNAME") or "unknown"
+    result = rerun_setup_faults(project, args.study, root=args.root, reason=args.reason, by=by,
+                                campaign=args.campaign, max_usd=args.max_usd, max_calls=args.max_calls,
+                                workers=args.workers, dry_run=args.dry_run)
+    _print(args, result.text(), rerun_as_dict(result))
+    return 1 if result.problems else 0
+
+
 def cmd_study_verdict(args: argparse.Namespace) -> int:
     store = Store(args.root)
-    had = args.study in first_verdicts(store)
+    before = official_heads(store).get(args.study)
     v = verdict(store, args.study)
+    after = official_heads(store).get(args.study)
+    superseded = before is not None and after is not None and after[1]["verdict_sha256"] != before[1]["verdict_sha256"]
+    had = before is not None and not superseded and not v.interim
     text = f"{v.study_id}: {v.decision}" + (f" ({'; '.join(v.reasons)})" if v.reasons else "") + f"\npairs {v.counts}"
     if v.interim:
         text = (f"INTERIM ({v.counts['pending']} pairs still pending; nothing official logged, not citable)\n"
                 + text)
+    if superseded:
+        text = (f"NEW OFFICIAL VERDICT after setup rerun {v.setup_rerun}; it supersedes {v.supersedes_sha256}, "
+                "which stays in the log\n" + text)
     check = rechecks(store, args.study)[-1] if had else None
     if check is not None and check.rule_changed:
         now = check.recomputed.get("decision")
@@ -93,7 +116,7 @@ def cmd_power(args: argparse.Namespace) -> int:
     alpha, power = 0.05, POWER
     if args.study:
         store = Store(args.root)
-        first = first_verdicts(store).get(args.study)
+        first = official_heads(store).get(args.study)
         raw = first[1]["verdict"] if first else compute_verdict(store, args.study).model_dump(mode="json")
         design, _ = load_design(store, args.study)
         alpha = round(1 - design.confidence, 12)
@@ -202,7 +225,20 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--changed-from", metavar="GIT_REF",
                      help="refuse unless every file changed since GIT_REF (in the product source) is a lever")
     run.set_defaults(fn=cmd_study_run)
-    ver = study.add_parser("verdict", help="log the study's verdict, or recheck its first logged verdict")
+    rr = study.add_parser("rerun", help="rerun, on the record, the pairs a setup fault crashed before grading")
+    rr.add_argument("study")
+    rr.add_argument("--project", required=True, help="module or module:factory giving the product and graders")
+    rr.add_argument("--project-path", help="directory to put on sys.path first")
+    rr.add_argument("--root", default="runs")
+    rr.add_argument("--reason", required=True, help="which setup fault destroyed the pairs, and how it was fixed")
+    rr.add_argument("--by", help="who decided the rerun (default: $USER)")
+    rr.add_argument("--campaign", default="default")
+    rr.add_argument("--max-usd", type=float)
+    rr.add_argument("--max-calls", type=int)
+    rr.add_argument("--workers", type=int, default=4)
+    rr.add_argument("--dry-run", action="store_true", help="list the pairs and the worst-case cost; record nothing")
+    rr.set_defaults(fn=cmd_study_rerun)
+    ver = study.add_parser("verdict", help="log the study's verdict, or recheck its official verdict")
     ver.add_argument("study")
     ver.add_argument("--root", default="runs")
     ver.set_defaults(fn=cmd_study_verdict)

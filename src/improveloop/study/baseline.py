@@ -1,8 +1,11 @@
-"""Which logged verdicts count: each study's first verdict, and the A/A behind an A/B.
+"""Which logged verdicts count: each study's official verdict, and the A/A behind an A/B.
 
 - **The first verdict logged for a study is its verdict.** Recomputing it later is a
   recheck: it is logged apart (``verdict_recheck``) and a different result is a mismatch,
-  never a replacement.
+  never a replacement. The one exception is a recorded setup rerun (``setup_rerun``, see
+  ``study.reruns``): once its pairs have records, a new official verdict that names the rerun
+  and the verdict it supersedes (``supersedes_sha256``) becomes the study's verdict. The
+  earlier one stays in the log. ``official_heads`` follows that chain; nothing else moves it.
 - **An A/A backs a later study** (A/B, integration or pilot) only when its first verdict was
   logged before that study's design was registered, on the same product revision and primary
   check, graded by the same graders, and its scenarios, at their versions, cover every
@@ -23,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..store import Store
+from .reruns import SETUP_RERUN
 
 FINDING = "verdict"
 RECHECK = "verdict_recheck"
@@ -33,11 +37,41 @@ AA_BLOCK = "aa_interval_excludes_zero"
 
 
 def first_verdicts(store: Store) -> dict[str, tuple[int, dict[str, Any]]]:
-    """Each study's first logged verdict finding, with its position in the findings log."""
+    """Each study's first logged official verdict finding, with its position in the findings log.
+    A setup rerun may since have superseded it; ``official_heads`` gives the verdict that counts."""
     out: dict[str, tuple[int, dict[str, Any]]] = {}
     for pos, f in enumerate(store.findings()):
         if f.get("kind") == FINDING and not f["verdict"].get("interim", False):
             out.setdefault(f["verdict"]["study_id"], (pos, f))
+    return out
+
+
+def official_heads(store: Store, *, before: int | None = None,
+                   findings: list[dict[str, Any]] | None = None) -> dict[str, tuple[int, dict[str, Any]]]:
+    """Each study's official verdict finding, with its position in the findings log: the first
+    official verdict, or the latest verdict in its setup-rerun chain. A later verdict replaces the
+    current one only when it names a ``setup_rerun`` logged before it, for this study, that reopened
+    exactly the current one (``supersedes_sha256 == reopens_sha256 ==`` the current sha256).
+    With ``before``, only findings before that position count (the heads as they stood then)."""
+    rows = store.findings() if findings is None else findings
+    rows = rows if before is None else rows[:before]
+    out: dict[str, tuple[int, dict[str, Any]]] = {}
+    reruns: dict[tuple[Any, Any], dict[str, Any]] = {}
+    for pos, f in enumerate(rows):
+        if f.get("kind") == SETUP_RERUN:
+            reruns.setdefault((f.get("study_id"), f.get("id")), f)
+            continue
+        if f.get("kind") != FINDING or f["verdict"].get("interim", False):
+            continue
+        v = f["verdict"]
+        sid = v["study_id"]
+        head = out.get(sid)
+        if head is None:
+            out[sid] = (pos, f)
+            continue
+        rerun = reruns.get((sid, v.get("setup_rerun")))
+        if rerun is not None and v.get("supersedes_sha256") == head[1]["verdict_sha256"] == rerun.get("reopens_sha256"):
+            out[sid] = (pos, f)
     return out
 
 
@@ -63,7 +97,7 @@ def grader_version_of(store: Store, evaluator_version: str | None) -> str | None
 class Baseline:
     """The A/As that may back a study, in log order."""
 
-    covering: list[dict[str, Any]] = field(default_factory=list)  # first verdicts covering every scenario
+    covering: list[dict[str, Any]] = field(default_factory=list)  # official verdicts covering every scenario
     blocking: list[str] = field(default_factory=list)  # A/As on shared scenarios whose interval excludes zero
 
     @property
@@ -76,17 +110,16 @@ class Baseline:
 
 def find_baseline(store: Store, *, revision: str | None, check: str, scenarios: Collection[str],
                   evaluator_version: str | None, grader_version: str | None, before: int | None) -> Baseline:
-    """The A/As that may back a study on ``scenarios`` (``id@vN`` keys), counting only first
-    verdicts logged before position ``before`` (the study's registration; None: all of them)."""
+    """The A/As that may back a study on ``scenarios`` (``id@vN`` keys), counting only official
+    verdicts as they stood before position ``before`` (the study's registration; None: all of them)."""
     findings = store.findings()
-    limit = len(findings) if before is None else before
     registry = {f["evaluator_version"]: f.get("grader_version") for f in findings if f.get("kind") == EVALUATOR}
     mine = set(scenarios)
     covering: list[dict[str, Any]] = []
     blocking: list[str] = []
-    for pos, f in sorted(first_verdicts(store).values(), key=lambda pf: pf[0]):
+    for _, f in sorted(official_heads(store, before=before, findings=findings).values(), key=lambda pf: pf[0]):
         v = f["verdict"]
-        if v["kind"] != "aa" or pos >= limit or v["product_revision"] != revision or v["primary_check"] != check:
+        if v["kind"] != "aa" or v["product_revision"] != revision or v["primary_check"] != check:
             continue
         theirs_gv = v.get("grader_version") or registry.get(v["evaluator_version"])
         same = ((grader_version is not None and theirs_gv == grader_version)

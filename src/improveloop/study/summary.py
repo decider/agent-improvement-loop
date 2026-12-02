@@ -1,7 +1,9 @@
 """Sample summaries for one arm or a whole study, as JSON and plain text.
 
 k/N counts only known outcomes; unknown, censored and invalid-setup runs are
-counted apart. Runs from different product revisions are never one arm.
+counted apart. Runs from different product revisions are never one arm. Runs of a
+pair a setup rerun superseded are left out of a study's arms and counted as
+``superseded``, as in the verdict.
 """
 
 from __future__ import annotations
@@ -14,7 +16,8 @@ from pydantic import BaseModel, ConfigDict
 from ..records import OutcomeState
 from ..store import Store
 from .design import load_design
-from .evidence import known_total_cost, load_runs, numeric, one_revision, passed, pick_checks
+from .evidence import known_total_cost, load_runs, numeric, one_revision, passed, pick_checks, scenario_key
+from .reruns import setup_reruns, superseded_keys
 
 DEFAULT_FLOOR = 10
 
@@ -37,11 +40,13 @@ class SampleSummary(BaseModel):
     cost_unknown_runs: int
     floor: int
     warning: str | None
+    superseded: int = 0  # runs left out because a setup rerun replaced their pair (they stay in the store)
 
     def text(self) -> str:
         lines = [f"{self.label}: {self.passed}/{self.known} passed {self.check} (known outcomes)",
                  f"  unknown {self.unknown}, censored {self.censored}, invalid setup {self.invalid_setup}, "
-                 f"runs {self.runs}"]
+                 f"runs {self.runs}" + (f"; superseded by a setup rerun {self.superseded}, not counted"
+                                         if self.superseded else "")]
         if self.numeric_check:
             span = ("no known values" if self.numeric is None else
                     f"min {self.numeric['min']:g} / median {self.numeric['median']:g} / max {self.numeric['max']:g}"
@@ -57,6 +62,7 @@ class SampleSummary(BaseModel):
 def summarize_runs(
     store: Store, run_ids: Sequence[str], *, check: str, numeric_check: str | None = None,
     evaluator_version: str | None = None, floor: int = DEFAULT_FLOOR, label: str = "arm",
+    superseded: int = 0,
 ) -> SampleSummary:
     records = load_runs(store, run_ids, purpose=f"summary {label}")
     revision = one_revision(records.values())
@@ -83,19 +89,27 @@ def summarize_runs(
                f"Preliminary, not a result: {states['known']} known outcomes; the floor is {floor}.")
     return SampleSummary(label=label, product_revision=revision, evaluator_version=version, check=check,
                          runs=len(run_ids), numeric_check=numeric_check, numeric=spread, cost_known_usd=cost,
-                         cost_unknown_runs=unknown_cost, floor=floor, warning=warning, **states)
+                         cost_unknown_runs=unknown_cost, floor=floor, warning=warning, superseded=superseded,
+                         **states)
 
 
 def summarize_study(
     store: Store, study_id: str, *, check: str | None = None, numeric_check: str | None = None,
     evaluator_version: str | None = None,
 ) -> dict[str, SampleSummary]:
-    """One summary per arm, with the design's primary check and sample floor by default."""
+    """One summary per arm, with the design's primary check and sample floor by default. Runs of pairs a
+    setup rerun superseded are left out and counted in ``superseded``."""
     design, _ = load_design(store, study_id)
+    gone = superseded_keys(setup_reruns(store, study_id))
     arms: dict[str, list[str]] = {}
+    dropped: dict[str, int] = {}
     for e in store.index(study_id):
-        arms.setdefault(e.arm, []).append(e.run_id)
+        ids = arms.setdefault(e.arm, [])
+        if (scenario_key(e.scenario), e.seed, e.replicate) in gone:
+            dropped[e.arm] = dropped.get(e.arm, 0) + 1
+        else:
+            ids.append(e.run_id)
     return {arm: summarize_runs(store, ids, check=check or design.primary.check, numeric_check=numeric_check,
                                 evaluator_version=evaluator_version, floor=design.sample_floor,
-                                label=f"{study_id}/{arm}")
+                                label=f"{study_id}/{arm}", superseded=dropped.get(arm, 0))
             for arm, ids in arms.items()}

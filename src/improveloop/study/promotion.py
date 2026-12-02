@@ -2,7 +2,8 @@
 
 Promotion needs a cited integration verdict that decided ``promote`` on the
 current product revision over exactly the original (root) scenarios. Only each
-study's first logged verdict can be cited; a later recomputation cannot. Since
+study's official verdict can be cited: its first logged verdict, or the one a recorded
+setup rerun put in its place; a later recomputation cannot. Since
 2026-12-01 that integration is a no-harm check of promoted A/Bs; the record names
 the A/B studies it integrated.
 """
@@ -16,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..records import ScenarioRef
 from ..store import Store
 from .evidence import now, scenario_key
-from .baseline import first_verdicts
+from .baseline import official_heads
 from .verdict import Verdict
 
 FINDING = "promotion"
@@ -43,10 +44,11 @@ def promote(
     root_scenarios: Sequence[ScenarioRef], decider: str, at: str | None = None,
 ) -> PromotionRecord:
     """Record a promotion in the findings log, or refuse it."""
-    logged = {f["verdict_sha256"]: Verdict.model_validate(f["verdict"]) for _, f in first_verdicts(store).values()}
+    logged = {f["verdict_sha256"]: Verdict.model_validate(f["verdict"]) for _, f in official_heads(store).values()}
     missing = [v for v in verdicts if v not in logged]
     if missing or not verdicts:
-        raise PromotionRefused(f"cite logged verdicts only, each study's first verdict; not found: {missing}")
+        raise PromotionRefused(f"cite logged verdicts only, each study's official verdict (its first verdict, or the "
+                               f"one a setup rerun put in its place); not found: {missing}")
     root = {scenario_key(s) for s in root_scenarios}
     passing = [logged[v] for v in verdicts if logged[v].kind == "integration" and logged[v].decision == "promote"
                and logged[v].product_revision == current_revision and set(logged[v].scenarios) == root]

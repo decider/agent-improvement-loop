@@ -8,7 +8,10 @@ The first verdict logged for a study is its verdict, and it is logged only once 
 pair is pending: every planned run has a record or a terminal queue state. Before
 that a verdict is interim (``interim=True``, logged as ``verdict_interim``), never
 official and never citable. Recomputing the official verdict later logs a recheck
-and returns it; a different result is a mismatch, never a replacement. Below the known pairs the power check needs (``power.required_pairs``,
+and returns it; a different result is a mismatch, never a replacement. The one way to a new
+official verdict is a recorded setup rerun (``study.reruns``): its superseded pairs leave the
+evidence (counted as ``superseded``), its rerun pairs take their place, and once they all have
+records the next verdict is logged as official, naming the rerun and the verdict it supersedes. Below the known pairs the power check needs (``power.required_pairs``,
 from the backing A/A), the decision is preliminary whatever the declared floor.
 A ``pilot`` is capped at preliminary.
 
@@ -41,15 +44,18 @@ from pydantic import BaseModel, ConfigDict
 from ..records import OutcomeState, RunRecord, canonical_sha256
 from ..store import Store
 from . import heldout
-from .baseline import AA_BLOCK, FINDING, INTERIM, RECHECK, find_baseline, first_verdicts, grader_version_of, registered_at
+from .baseline import AA_BLOCK, FINDING, INTERIM, RECHECK, find_baseline, grader_version_of, official_heads, registered_at
 from .design import ARMS, COST_PER_PAIR, StudyDesign, load_design
 from .evidence import load_runs, now, numeric, one_revision, passed, pick_checks, run_cost, scenario_key
 from .integration import integration_problems
 from .power import design_required_pairs, variance_of
+from .reruns import PairKey, SetupRerun, pair_is_setup_fault, rerun_pairs, setup_reruns, superseded_keys
 
 Decision = Literal["inconclusive", "preliminary", "no_effect", "reject", "promote"]
 DECISIONS: tuple[Decision, ...] = ("inconclusive", "preliminary", "no_effect", "reject", "promote")
 PAIR_STATES = ("recovered", "regressed", "unchanged", "unknown", "censored", "invalid", "pending")
+SUPERSEDED = "superseded"  # pairs a setup rerun replaced: kept in the store, counted apart, out of the evidence
+INELIGIBLE_RERUN = "setup_rerun_of_ineligible_pair"  # a setup_rerun finding names a pair that was not a setup fault
 START_MISMATCH = "start_state_mismatch"  # a pair whose arms began from different recorded states
 NO_AA = "no_aa_baseline"  # no A/A logged before registration for this revision, graders, check and scenarios
 PILOT_CAP = "pilot: capped at preliminary"
@@ -114,6 +120,9 @@ class Verdict(_Strict):
     # Added with the no-harm integration rule (2026-12-01); None and () in other verdicts.
     harm_margin: float | None = None
     integrates: tuple[str, ...] = ()
+    # Added with setup reruns (2026-12-02); None unless the study has a recorded setup rerun.
+    setup_rerun: str | None = None  # the latest setup rerun whose pairs this evidence includes
+    supersedes_sha256: str | None = None  # the official verdict that rerun reopened, which this one supersedes
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -244,7 +253,12 @@ class _Evidence:
     """What a study's stored data says before any decision: pairs, guardrails, problems.
 
     A pair with a missing record is pending, unless every missing run's job is terminal
-    (``terminal``): then its outcome is unknown, and it no longer holds the verdict back."""
+    (``terminal``): then its outcome is unknown, and it no longer holds the verdict back.
+
+    The pairs are the planned ones, with every pair a setup rerun superseded replaced by its rerun
+    pair (``study.reruns``). Superseded pairs are counted as ``superseded`` and nothing else; one
+    that was not a setup fault makes the verdict inconclusive. ``setup_faults`` lists the current
+    pairs a setup rerun may replace."""
 
     def __init__(self, store: Store, study_id: str, evaluator_version: str | None,
                  terminal: Collection[str] = ()) -> None:
@@ -259,12 +273,18 @@ class _Evidence:
         if wrong_kind:
             problems.append("primary_check_is_not_an_outcome")
 
-        # Pair runs by (scenario, seed, replicate).
+        # Pair runs by (scenario, seed, replicate); setup reruns swap superseded pairs for their reruns.
+        reruns = setup_reruns(store, study_id)
+        gone = superseded_keys(reruns)
         planned = {(scenario_key(s), seed, rep) for s in design.scenarios for seed in design.seeds
-                   for rep in range(design.replicates)}
-        slots: dict[tuple[str, int | None, int], dict[str, str]] = {key: {} for key in planned}
+                   for rep in range(design.replicates)} | set(rerun_pairs(reruns))
+        slots: dict[PairKey, dict[str, str]] = {key: {} for key in planned - gone}
+        old: dict[PairKey, dict[str, str]] = {key: {} for key in planned & gone}
         for e in entries:
             key = (scenario_key(e.scenario), e.seed, e.replicate)
+            if key in old and e.arm in ARMS:
+                old[key].setdefault(e.arm, e.run_id)
+                continue
             if key not in slots or e.arm not in ARMS:
                 problems.append("unplanned_run")
                 continue
@@ -274,7 +294,14 @@ class _Evidence:
             if record and (scenario_key(record.scenario), record.seed) != key[:2]:
                 problems.append("record_does_not_match_index")
 
-        counts = dict.fromkeys(PAIR_STATES, 0)
+        counts = {**dict.fromkeys(PAIR_STATES, 0), SUPERSEDED: len(old)}
+        for key in sorted(old, key=repr):  # each superseded pair must have been a setup fault
+            ids = old[key]
+            if not pair_is_setup_fault(records.get(ids.get("control", "")), records.get(ids.get("treatment", "")),
+                                       checks.get(ids.get("control", ""), {}).get(design.primary.check),
+                                       checks.get(ids.get("treatment", ""), {}).get(design.primary.check)):
+                problems.append(INELIGIBLE_RERUN)
+        setup_faults: list[tuple[PairKey, str, str]] = []
         outcomes: list[tuple[float, float]] = []  # (control, treatment) per pair in the denominator
         guard_diffs: dict[str, list[float]] = {g.metric: [] for g in design.guardrails}
         guard_unknown = dict.fromkeys(guard_diffs, 0)
@@ -294,6 +321,8 @@ class _Evidence:
             counts[state] += 1
             if c is None or t is None:
                 continue
+            if c_id and t_id and pair_is_setup_fault(c, t, cc.get(design.primary.check), tc.get(design.primary.check)):
+                setup_faults.append((key, c_id, t_id))
             if _config_diff(c.config, t.config) != design.delta:
                 exposed = False
             if state in ("recovered", "regressed", "unchanged"):
@@ -314,6 +343,8 @@ class _Evidence:
             problems.append("treatment_not_exposed")
 
         self.design, self.problems, self.records = design, problems, records
+        self.reruns: list[SetupRerun] = reruns
+        self.setup_faults = setup_faults
         self.revision, self.version, self.counts, self.outcomes = revision, version, counts, outcomes
         self.guardrails = []
         for g in design.guardrails:
@@ -324,6 +355,15 @@ class _Evidence:
             self.guardrails.append(GuardrailResult(metric=g.metric, mean_diff=mean_g, known_pairs=len(ds),
                                                    unknown_pairs=guard_unknown[g.metric],
                                                    max_regression=g.max_regression, status=status))
+
+
+def rerun_candidates(store: Store, study_id: str, *, evaluator_version: str | None = None,
+                     terminal: Collection[str] | None = None) -> tuple[list[tuple[PairKey, str, str]], int]:
+    """The study's current pairs a setup rerun may replace, as (pair key, control run id, treatment run
+    id), and its count of pending pairs. Eligibility is ``reruns.pair_is_setup_fault``; a pair already
+    superseded is never listed, its rerun pair is (if it too was a setup fault)."""
+    ev = _Evidence(store, study_id, evaluator_version, terminal_runs(store) if terminal is None else terminal)
+    return list(ev.setup_faults), ev.counts["pending"]
 
 
 def paired_outcomes(store: Store, study_id: str, *, evaluator_version: str | None = None) -> list[tuple[bool, bool]]:
@@ -390,6 +430,8 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         diff_sd=statistics.stdev(diffs) if len(diffs) > 1 else (0.0 if diffs else None),
         interim=ev.counts["pending"] > 0, decision_rule=rule_of(design),
         harm_margin=design.harm_margin, integrates=design.integrates,
+        setup_rerun=ev.reruns[-1].id if ev.reruns else None,
+        supersedes_sha256=ev.reruns[-1].reopens_sha256 if ev.reruns else None,
     )
 
 
@@ -409,6 +451,10 @@ def mismatches(official: dict[str, Any], recomputed: Verdict) -> dict[str, dict[
     verdict has are compared, so a verdict logged by an older version is not flagged for
     fields it never had; under a changed decision rule only the evidence is compared."""
     fresh = recomputed.model_dump(mode="json")
+    counts = fresh.get("counts") or {}
+    if isinstance(official.get("counts"), dict) and not counts.get(SUPERSEDED):
+        # a count key added later (superseded) is not a mismatch while it is zero
+        fresh["counts"] = {k: n for k, n in counts.items() if k in official["counts"] or k != SUPERSEDED}
     skip = set(IGNORED_IN_RECHECK) | (set(RULE_FIELDS) if rule_changed(official, recomputed) else set())
     return {k: {"official": v, "recomputed": fresh.get(k)} for k, v in official.items()
             if k not in skip and fresh.get(k) != v}
@@ -425,6 +471,19 @@ class Recheck(BaseModel):
     rule_changed: bool = False  # logged under an earlier decision rule: evidence compared, decision stands
 
 
+def open_rerun(store: Store, study_id: str) -> SetupRerun | None:
+    """The study's latest setup rerun, if it reopened the current official verdict and no official
+    verdict has yet taken its pairs in: its runs are still to come, or still to be judged."""
+    reruns = setup_reruns(store, study_id)
+    head = official_heads(store).get(study_id)
+    if not reruns or head is None:
+        return None
+    latest = reruns[-1]
+    if head[1]["verdict"].get("setup_rerun") == latest.id or latest.reopens_sha256 != head[1]["verdict_sha256"]:
+        return None
+    return latest
+
+
 def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None, at: str | None = None,
             terminal: Collection[str] | None = None) -> Verdict:
     """The study's verdict. The first call with no pending pair logs it as official; later calls
@@ -432,12 +491,18 @@ def verdict(store: Store, study_id: str, *, evaluator_version: str | None = None
     verdict unchanged. While pairs are pending the result is interim: logged as
     ``verdict_interim`` only, never official and never citable for promotion.
 
+    After a recorded setup rerun that reopened the official verdict (``open_rerun``), the result is
+    interim until every rerun pair has a record or an ended job; then it is logged as the new official
+    verdict, naming the rerun (``setup_rerun``) and the verdict it supersedes (``supersedes_sha256``).
+    The earlier official verdict stays in the log. Rechecks compare with the latest official verdict.
+
     Raises ``StaleEvidence`` rather than pool runs from other product revisions
     or checks from other evaluator versions.
     """
     fresh = compute_verdict(store, study_id, evaluator_version=evaluator_version, at=at, terminal=terminal)
-    first = first_verdicts(store).get(study_id)
-    if first is None:
+    first = official_heads(store).get(study_id)
+    reopened = open_rerun(store, study_id) if first is not None else None
+    if first is None or reopened is not None:
         if fresh.interim:
             store.add_finding({"kind": INTERIM, "verdict_sha256": fresh.sha256(),
                                "verdict": fresh.model_dump(mode="json")})
@@ -459,8 +524,8 @@ def rechecks(store: Store, study_id: str) -> list[Recheck]:
 
 
 def official_verdicts(store: Store) -> dict[str, Verdict]:
-    """Each study's verdict: its first logged one."""
-    return {sid: Verdict.model_validate(f["verdict"]) for sid, (_, f) in first_verdicts(store).items()}
+    """Each study's verdict: its first logged one, or the latest in its setup-rerun chain."""
+    return {sid: Verdict.model_validate(f["verdict"]) for sid, (_, f) in official_heads(store).items()}
 
 
 def logged_verdicts(store: Store) -> dict[str, Verdict]:
