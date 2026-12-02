@@ -1,0 +1,226 @@
+<title>Airline Desk Cycle 1</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a lab report with a headline number, the study ledger as an interval plot, then the error mix. */
+:root {
+  --bg: #fbfbfa; --surface: #ffffff; --fg: #1b1d21; --muted: #5d636d; --faint: #e4e6ea; --rule: #cfd3d9;
+  --kept: #257de0; --before: #f47230; --dropped: #8b919b; --gate: #5d636d;
+  --chip-kept-bg: #e7f1fb; --chip-drop-bg: #eef0f2;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15171a; --surface: #1c1f23; --fg: #eceef1; --muted: #a0a6b0; --faint: #2b2f35; --rule: #3a3f46;
+  --kept: #338ced; --before: #e76624; --dropped: #8f96a1; --gate: #a0a6b0;
+  --chip-kept-bg: #1d3350; --chip-drop-bg: #2a2e34; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #15171a; --surface: #1c1f23; --fg: #eceef1; --muted: #a0a6b0; --faint: #2b2f35; --rule: #3a3f46;
+  --kept: #338ced; --before: #e76624; --dropped: #8f96a1; --gate: #a0a6b0;
+  --chip-kept-bg: #1d3350; --chip-drop-bg: #2a2e34; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 44px; }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: 2rem; line-height: 1.15; }
+h2 { font-size: 1.25rem; }
+p { margin: 0; max-width: 65ch; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+section { display: grid; gap: 14px; min-width: 0; }
+.head { display: grid; gap: 12px; }
+.hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.stat { background: var(--surface); border: 1px solid var(--faint); border-radius: 10px; padding: 16px 18px; display: grid; gap: 4px; }
+.stat .v { font-family: var(--display); font-size: 1.9rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.stat .l { font-size: 13px; color: var(--muted); }
+.arrow { color: var(--muted); font-weight: 500; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; counter-reset: s; }
+.steps li { counter-increment: s; border-top: 2px solid var(--rule); padding-top: 8px; font-size: 13.5px; }
+.steps li::before { content: counter(s) "  "; font-family: var(--mono); color: var(--muted); font-size: 12px; }
+.steps b { display: block; font-weight: 600; }
+.chart { background: var(--surface); border: 1px solid var(--faint); border-radius: 10px; padding: 14px 8px 8px; overflow-x: auto; position: relative; }
+.chart svg { display: block; width: 100%; min-width: 600px; height: auto; font-family: var(--body); }
+.chart text { fill: var(--fg); font-size: 12.5px; }
+.chart .tick { fill: var(--muted); font-size: 11.5px; font-family: var(--mono); }
+.chart .sub { fill: var(--muted); font-size: 11.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sw.line { height: 3px; border-radius: 2px; }
+.tip { position: absolute; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12.5px; line-height: 1.4; padding: 8px 10px; border-radius: 6px; max-width: 260px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.tip b { font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--faint); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 12.5px; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+.tablebox { overflow-x: auto; background: var(--surface); border: 1px solid var(--faint); border-radius: 10px; }
+.chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.chip.kept { background: var(--chip-kept-bg); color: var(--fg); }
+.chip.drop { background: var(--chip-drop-bg); color: var(--muted); }
+details summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+details summary:focus-visible, button:focus-visible { outline: 2px solid var(--kept); outline-offset: 2px; }
+code { font-family: var(--mono); font-size: 0.92em; }
+ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70ch; }
+</style>
+
+<div class="wrap">
+  <header class="head">
+    <div class="eyebrow">agent-improvement-loop · τ²-bench airline · 2 December 2026</div>
+    <h1>One improvement cycle on the airline desk</h1>
+    <p class="muted">The loop found the desk's top errors, tested three fixes in parallel, dropped two and kept one. It checked the winner on all 24 tasks before writing it into the desk. Real models: desk agents on gpt-4.1-mini, the simulated customer on gpt-4.1.</p>
+  </header>
+
+  <section class="hero" aria-label="Headline results">
+    <div class="stat"><div class="v">43% <span class="arrow">→</span> 56%</div><div class="l">Pass rate on all 24 tasks (62/143 → 79/140 runs)</div></div>
+    <div class="stat"><div class="v">+0.122</div><div class="l">Mean paired reward, 95% interval +0.036 to +0.209</div></div>
+    <div class="stat"><div class="v">1 of 3</div><div class="l">Fixes kept; the other two were dropped on evidence</div></div>
+    <div class="stat"><div class="v">$26.57</div><div class="l">Model spend for the cycle, no unknown costs</div></div>
+  </section>
+
+  <section>
+    <h2>The cycle</h2>
+    <ol class="steps">
+      <li><b>Census</b>One first blocker per failed run, with a quote</li>
+      <li><b>Three experiments</b>One fix per top error, run in parallel</li>
+      <li><b>A/A gate</b>Two identical arms on 24 tasks: the harness is trustworthy</li>
+      <li><b>Integration</b>The winner on all 24 tasks: no harm, and a gain</li>
+      <li><b>Integrate</b>Refunds prompt written into the desk</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Every study, with its interval</h2>
+    <p class="muted">Each line is a 95% interval of the mean paired reward difference, treatment minus control, from the same scenarios and seeds. A study promotes when the whole line sits right of zero and the mean reaches its bar. The integration only had to rule out a loss larger than 0.10.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i class="sw" style="background:var(--kept)"></i>Kept</span>
+      <span><i class="sw" style="background:var(--dropped)"></i>Dropped</span>
+      <span><i class="sw" style="background:var(--gate)"></i>A/A gate (no change)</span>
+      <span><i class="sw line" style="background:var(--muted)"></i>Bar the study had to reach</span>
+    </div>
+    <div class="chart" id="forest"><div class="tip" id="tip1" hidden></div></div>
+  </section>
+
+  <section>
+    <h2>How the error mix shifted</h2>
+    <p class="muted">First blockers in the integration's two arms, 144 runs each on the same 24 tasks and seeds. Before is the old desk, after is the desk with the new Refunds prompt. Labels with at least 4 runs in either arm; the full table is in the census.</p>
+    <div class="legend" aria-hidden="true">
+      <span><i class="sw" style="background:var(--before)"></i>Before (old desk)</span>
+      <span><i class="sw" style="background:var(--kept)"></i>After (new desk)</span>
+    </div>
+    <div class="chart" id="mix"><div class="tip" id="tip2" hidden></div></div>
+    <ul class="notes">
+      <li><b>Removed:</b> unearned delay certificates, 10 runs to 0. This is the error the fix targeted.</li>
+      <li><b>No new desk error.</b> The Refunds agent acts in none of the 10 regressed pairs; they fall in clusters that also occur on the old desk.</li>
+      <li><b>Next cycle's top 3:</b> the Booking agent cancels when the policy forbids it: with no condition checked (20 runs), on an insurance reason the policy does not cover (6), or after misreading the 24-hour window (5).</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>What the loop caught</h2>
+    <ul class="notes">
+      <li><b>A gain that was noise.</b> Round 2 measured the tool-contract fix at +0.140. On fresh seeds it was +0.052 with zero inside the interval, so it was not integrated.</li>
+      <li><b>A fix that hit its target and hurt the desk.</b> The pricing contract cut wrong amounts from 9 to 4 of 32 runs, but forbidden basic-economy changes rose and reward fell by 0.20.</li>
+      <li><b>A crash that was not behaviour.</b> The provider account ran out of credits mid-integration. 46 pairs crashed in both arms before grading. They were rerun under a recorded reason, and the new verdict names the one it replaced.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Numbers</h2>
+    <div class="tablebox">
+      <table id="studies">
+        <thead><tr><th>Study</th><th>Tasks</th><th class="n">Known pairs</th><th class="n">Recovered / regressed</th><th class="n">Mean</th><th class="n">95% interval</th><th>Decision</th><th class="n">USD</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="muted">Store <code>runs/round-2</code>; designs in <code>examples/airline_desk/cycle-1/</code>; write-up in <code>docs/cycles.md</code>. Limits: no held-out confirmation, and no task in the cohort expects an allowed certificate. Cycle 2 did not run.</p>
+  </section>
+</div>
+
+<script>
+const studies = [
+  { id: "Experiment 1", sub: "Write-tool contracts · 15 tasks", tasks: 15, n: 173, rec: 26, reg: 17, mean: 0.052, lo: -0.017, hi: 0.121, bar: 0.15, barLabel: "min_effect 0.15", decision: "no_effect", kind: "drop", usd: 8.70 },
+  { id: "Experiment 2", sub: "Pricing contracts · 4 tasks, pilot", tasks: 4, n: 30, rec: 1, reg: 7, mean: -0.200, lo: -0.367, hi: -0.033, bar: null, decision: "harmful (pilot)", kind: "drop", usd: 1.87 },
+  { id: "Experiment 3", sub: "Refunds prompt · tasks 5 and 38", tasks: 2, n: 58, rec: 40, reg: 1, mean: 0.672, lo: 0.534, hi: 0.793, bar: 0.25, barLabel: "min_effect 0.25", decision: "promote", kind: "kept", usd: 3.11 },
+  { id: "A/A gate", sub: "No change · 24 tasks", tasks: 24, n: 91, rec: 13, reg: 14, mean: -0.011, lo: -0.121, hi: 0.099, bar: null, decision: "gate passes", kind: "gate", usd: 5.23 },
+  { id: "Integration", sub: "Experiment 3 · all 24 tasks", tasks: 24, n: 139, rec: 27, reg: 10, mean: 0.122, lo: 0.036, hi: 0.209, bar: -0.10, barLabel: "harm margin −0.10", decision: "promote", kind: "kept", usd: 7.66 },
+];
+const mix = [
+  ["Cancel with no condition checked", 14, 20],
+  ["Delay certificate not earned", 10, 0],
+  ["Basic-economy flight changed", 7, 2],
+  ["Allowed request refused", 6, 3],
+  ["Cancel on an uncovered insurance reason", 5, 6],
+  ["Cancel after misreading 24 hours", 5, 5],
+  ["Wrong reservation", 5, 4],
+  ["Flight times not fetched", 5, 1],
+  ["Cancel with a flown segment", 4, 3],
+  ["Flight misses a stated constraint", 4, 2],
+  ["Baggage count or fee", 4, 1],
+  ["Partial cabin upgrade", 3, 4],
+];
+const NS = "http://www.w3.org/2000/svg";
+const el = (n, a = {}, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; return e; };
+const fmt = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(3);
+const color = k => k === "kept" ? "var(--kept)" : k === "gate" ? "var(--gate)" : "var(--dropped)";
+
+function tipper(box, tip) {
+  return {
+    show(evt, html) { tip.innerHTML = html; tip.hidden = false; const r = box.getBoundingClientRect(); let x = evt.clientX - r.left + box.scrollLeft + 14, y = evt.clientY - r.top + 12; const w = tip.offsetWidth; if (x + w > box.scrollLeft + box.clientWidth - 8) x = evt.clientX - r.left + box.scrollLeft - w - 14; tip.style.left = x + "px"; tip.style.top = y + "px"; },
+    hide() { tip.hidden = true; }
+  };
+}
+
+(function forest() {
+  const box = document.getElementById("forest"), t = tipper(box, document.getElementById("tip1"));
+  const W = 820, L = 210, R = 120, rowH = 58, top = 14, H = top + studies.length * rowH + 34;
+  const xmin = -0.4, xmax = 0.85, x = v => L + (v - xmin) / (xmax - xmin) * (W - L - R);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Interval plot of the five studies; the same numbers are in the table below." });
+  const ticks = [-0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8];
+  ticks.forEach(v => { svg.append(el("line", { x1: x(v), x2: x(v), y1: top - 4, y2: H - 30, stroke: v === 0 ? "var(--muted)" : "var(--faint)", "stroke-width": v === 0 ? 1.5 : 1 })); svg.append(el("text", { x: x(v), y: H - 12, "text-anchor": "middle", class: "tick" }, v === 0 ? "0" : fmt(v).replace(/0+$/, "").replace(/\.$/, ""))); });
+  studies.forEach((s, i) => {
+    const cy = top + i * rowH + rowH / 2, c = color(s.kind);
+    svg.append(el("text", { x: 8, y: cy - 3, "font-weight": 600 }, s.id));
+    svg.append(el("text", { x: 8, y: cy + 14, class: "sub" }, s.sub));
+    if (s.bar != null) { svg.append(el("line", { x1: x(s.bar), x2: x(s.bar), y1: cy - 14, y2: cy + 14, stroke: "var(--muted)", "stroke-width": 2, "stroke-dasharray": "3 3" })); }
+    svg.append(el("line", { x1: x(s.lo), x2: x(s.hi), y1: cy, y2: cy, stroke: c, "stroke-width": 4, "stroke-linecap": "round" }));
+    svg.append(el("circle", { cx: x(s.mean), cy, r: 6.5, fill: c, stroke: "var(--surface)", "stroke-width": 2 }));
+    svg.append(el("text", { x: W - R + 12, y: cy + 4, "font-weight": 600, fill: s.kind === "drop" ? "var(--muted)" : "var(--fg)" }, s.decision));
+    const hit = el("rect", { x: 0, y: cy - rowH / 2, width: W, height: rowH, fill: "transparent" });
+    const html = `<b>${s.id}</b><br>${s.sub}<br>Mean ${fmt(s.mean)}, interval ${fmt(s.lo)} to ${fmt(s.hi)}<br>${s.n} known pairs: ${s.rec} recovered, ${s.reg} regressed${s.bar != null ? `<br>Bar: ${s.barLabel}` : ""}<br>Decision: ${s.decision} · $${s.usd.toFixed(2)}`;
+    hit.addEventListener("mousemove", e => t.show(e, html)); hit.addEventListener("mouseleave", t.hide);
+    svg.append(hit);
+  });
+  svg.append(el("text", { x: x(0) + 6, y: top + 2, class: "sub" }, "← worse · better →"));
+  box.prepend(svg);
+})();
+
+(function dumbbell() {
+  const box = document.getElementById("mix"), t = tipper(box, document.getElementById("tip2"));
+  const W = 820, L = 270, R = 40, rowH = 30, top = 10, H = top + mix.length * rowH + 30;
+  const xmax = 22, x = v => L + v / xmax * (W - L - R);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Runs per first blocker before and after the fix; the full table is in the census." });
+  [0, 5, 10, 15, 20].forEach(v => { svg.append(el("line", { x1: x(v), x2: x(v), y1: top - 2, y2: H - 26, stroke: "var(--faint)" })); svg.append(el("text", { x: x(v), y: H - 9, "text-anchor": "middle", class: "tick" }, v)); });
+  mix.forEach(([label, b, a], i) => {
+    const cy = top + i * rowH + rowH / 2;
+    svg.append(el("text", { x: 8, y: cy + 4 }, label));
+    svg.append(el("line", { x1: x(Math.min(a, b)), x2: x(Math.max(a, b)), y1: cy, y2: cy, stroke: "var(--rule)", "stroke-width": 2 }));
+    const same = a === b;
+    svg.append(el("circle", { cx: x(b), cy: same ? cy - 4 : cy, r: 5.5, fill: "var(--before)", stroke: "var(--surface)", "stroke-width": 2 }));
+    svg.append(el("circle", { cx: x(a), cy: same ? cy + 4 : cy, r: 5.5, fill: "var(--kept)", stroke: "var(--surface)", "stroke-width": 2 }));
+    const right = Math.max(a, b);
+    svg.append(el("text", { x: x(right) + 12, y: cy + 4, class: "sub" }, `${b} → ${a}`));
+    const hit = el("rect", { x: 0, y: cy - rowH / 2, width: W, height: rowH, fill: "transparent" });
+    hit.addEventListener("mousemove", e => t.show(e, `<b>${label}</b><br>Before: ${b} of 144 runs<br>After: ${a} of 144 runs`)); hit.addEventListener("mouseleave", t.hide);
+    svg.append(hit);
+  });
+  box.prepend(svg);
+})();
+
+const tb = document.querySelector("#studies tbody");
+studies.forEach(s => {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><b>${s.id}</b><br><span class="muted">${s.sub.split(" · ")[0]}</span></td><td>${s.tasks}</td><td class="n">${s.n}</td><td class="n">${s.rec} / ${s.reg}</td><td class="n">${fmt(s.mean)}</td><td class="n">${fmt(s.lo)} to ${fmt(s.hi)}</td><td><span class="chip ${s.kind === "kept" ? "kept" : "drop"}">${s.decision}</span></td><td class="n">${s.usd.toFixed(2)}</td>`;
+  tb.append(tr);
+});
+</script>
