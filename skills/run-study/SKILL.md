@@ -59,7 +59,20 @@ with `improveloop power --study AA`.
 - **Invalid setup is not behaviour.** A run with `refused_before_start` points to
   a setup fault. Fix it and rerun the whole affected matched set under a new
   submission key, recording why.
-- **Errors stay unknown.** A crash (`error`) is an unknown outcome; keep it.
+- **Errors stay unknown** until a recorded setup rerun. A crash (`error`) is an
+  unknown outcome; keep it.
+- **Setup rerun.** When a setup fault (an outage, credits run out) crashed runs
+  before the product could grade them, fix it, then run
+  `improveloop study rerun STUDY --project MODULE --root runs/ --reason TEXT`
+  (`--dry-run` first: pairs and worst-case cost, nothing spent).
+  - It reruns only pairs where a run has stop reason `error`, incomplete
+    evidence and no grade, and the other arm crashed too or completed. Both arms
+    rerun under a new replicate; the originals stay in the store and index.
+  - Never for censored runs, invalid setup (its rule is above), completed
+    runs, a run with no record, or a disappointing result. It needs an official
+    verdict, no pending pair and the registered product revision.
+  - The `setup_rerun` finding is written before submitting. The next official
+    verdict names the rerun and the verdict it supersedes; rechecks use it.
 - **Unknown cost stays unknown.** Keep `None`. Report the known total and the
   count of unknown costs. For the budget, treat unknown cost as reserved, never
   as zero.
@@ -86,10 +99,10 @@ and is not new behavioural evidence.
 
 ```text
 study_id, design hash, revisions run
-per arm: runs planned / known / censored / invalid / unknown / missing (with reasons)
+per arm: runs planned / known / censored / invalid / unknown / missing (with reasons) / superseded
 A/A result: decision and interval (does it include zero?), half-width
 spend: known total per arm, count of unknown costs, reservations still open
-anomalies: duplicates, stuck jobs, setup fixes, grader issues
+anomalies: duplicates, stuck jobs, setup fixes and setup reruns (id, reason, pairs), grader issues
 ```
 
 Sample summaries in `improveloop.study` produce the numbers.

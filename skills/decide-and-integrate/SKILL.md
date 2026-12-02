@@ -44,7 +44,8 @@ Afterwards it rechecks the official verdict: a different result prints
 later one. A verdict logged under an earlier rule (before 2026-12-01, with the
 A/A band) keeps its decision; the recheck compares its evidence only. To use
 the current rule, register a fresh study. Only official verdicts can be
-promoted.
+promoted. The one exception: after a recorded setup rerun (run-study, section
+4) the next official verdict supersedes the old one and names it; cite that one.
 
 ## 2. Check staleness
 

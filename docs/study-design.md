@@ -83,6 +83,19 @@ counts as unknown. Before that, `study verdict` prints a result labelled `INTERI
 (`verdict_interim`), which promotion cannot cite. The official verdict stands: recomputing it later
 logs a recheck, and a different result is reported as `MISMATCH` (exit 1), never a replacement.
 
+**Setup reruns** (since 2026-12-02). The one way to a new official verdict. When a setup fault crashed
+runs before the product could grade them (stop reason `error`, incomplete evidence, no grade on the
+primary check), `improveloop study rerun STUDY --project MODULE --reason TEXT` reruns those pairs:
+
+- Both arms of each pair, under a new replicate, with the same design, routes, limits and product
+  revision. A pair with a censored or invalid arm, a completed pair and a run with no record never qualify.
+- It needs an official verdict and no pending pair. It writes a `setup_rerun` finding first: the reason,
+  who and when, the superseded and new pair keys with run ids, and the verdict it reopens.
+- The verdict leaves superseded pairs out (count `superseded`); summaries do the same. Once every rerun
+  pair has a record, the next verdict is official and records `setup_rerun` and `supersedes_sha256`.
+  The earlier verdict stays in the log; rechecks, A/A lookups, integration and promotion use the latest.
+- A rerun pair that crashes again for a setup fault may be rerun again, recorded the same way.
+
 ### Integration: a no-harm check
 
 Since 2026-12-01 an integration does not re-prove the gain. The A/B proves it on its target cases; a fix

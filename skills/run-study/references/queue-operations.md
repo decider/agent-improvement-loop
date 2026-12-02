@@ -11,6 +11,11 @@ the behaviours a study relies on.
   record and its reservation.
 - A planned rerun (after a setup fix) gets a new replicate number and a written
   reason. The original attempt stays in the index.
+- `improveloop study rerun STUDY --reason TEXT` does this for runs that crashed
+  before grading: replicate = highest for that scenario and seed + 1, new keys,
+  same design, routes and limits. It logs a `setup_rerun` finding first.
+- An interrupted rerun resumes under its recorded keys: run the same command
+  again. It never makes a second set of jobs.
 
 ## Budget and reservations
 

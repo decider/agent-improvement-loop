@@ -70,7 +70,8 @@ Integrations registered before 2026-12-01 (no `harm_margin`) keep the A/B rule.
 - The official verdict is logged only once no pair is pending; earlier results
   are interim and cannot be cited.
 - The official verdict stands; a recheck that differs is a mismatch
-  to report, never a replacement.
+  to report, never a replacement. Only a recorded setup rerun leads to a new
+  official verdict, which names the verdict it supersedes.
 - `improveloop calibrate AA` shows how often this rule promotes at zero effect
   and how often it detects a given effect at a given number of pairs. At a true
   effect of exactly `min_effect` the mean test passes about half the time.

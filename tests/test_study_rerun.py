@@ -235,7 +235,7 @@ def test_completed_runs_are_never_rerun(tmp_path):
     assert any("no pair is eligible" in p for p in r.problems)
 
 
-def test_a_rerun_that_crashes_again_may_be_rerun_once_more(tmp_path):
+def test_a_rerun_that_crashes_again_may_be_rerun_again(tmp_path):
     crashed_study(tmp_path)
     store = Store(tmp_path)
     still_dry = lambda req: req.seed == 2 and "--r1" in req.run_id  # seed 2 crashes again on the first rerun
