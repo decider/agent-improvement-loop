@@ -1,0 +1,9 @@
+# The desk's default `tools.descriptions`, loaded when a config sets none (cycle 2, c2-x3-created-at-contract).
+# A study that sets `tools.descriptions` replaces this whole mapping; copy these entries into it to keep them.
+get_reservation_details:
+  description: 'Get the details of a reservation: user, trip, cabin, flights with their dates, passengers, payment
+    history, baggage, insurance and created_at. created_at is the date and time the reservation was booked, on the
+    same clock as the current time in the policy (2024-05-15 15:00:00 EST). A reservation was booked within the
+    last 24 hours only if its created_at is 2024-05-14T15:00:00 or later; any earlier created_at, including an earlier
+    time on 2024-05-14, is more than 24 hours ago. Tell how long ago a reservation was booked from created_at, never
+    from what the customer says.'

@@ -6,7 +6,7 @@ Config is a flat mapping of dotted keys (nested dicts are flattened):
     prompts.<agent id>       file name in prompts/ or inline text
     handoffs                 file name in the product root, or an inline roster mapping
     tools.descriptions       mapping tool name -> description (or {description, parameters}),
-                             or a file name in tool_descriptions/
+                             or a file name in tool_descriptions/ (default desk.yaml)
     agent.temperature        float, sent to the model
     agent.max_output_tokens  int, sent to the model as max_tokens
     agent.max_handoffs_per_turn  int >= 1; after that many internal steps in one turn
@@ -33,6 +33,7 @@ TOOL_DESCRIPTIONS_DIR = PRODUCT_ROOT / "tool_descriptions"
 
 DEFAULT_HANDOFFS = "handoffs.yaml"
 DEFAULT_MAX_HANDOFFS_PER_TURN = 4
+DEFAULT_TOOL_DESCRIPTIONS = "desk.yaml"  # tool_descriptions/desk.yaml; a config that sets the key replaces it
 
 _PROMPT_FILE = re.compile(r"^[A-Za-z0-9_.-]+\.(md|txt)$")
 _YAML_FILE = re.compile(r"^[A-Za-z0-9_.-]+\.ya?ml$")
@@ -245,7 +246,7 @@ def resolve_config(config: Mapping[str, Any] | None = None) -> ResolvedConfig:
     if isinstance(max_handoffs, bool) or not isinstance(max_handoffs, int) or max_handoffs < 1:
         raise ConfigError("agent.max_handoffs_per_turn must be a positive integer")
 
-    descriptions = _resolve_tool_descriptions(flat.get("tools.descriptions", {}))
+    descriptions = _resolve_tool_descriptions(flat.get("tools.descriptions", DEFAULT_TOOL_DESCRIPTIONS))
     return ResolvedConfig(
         roster=roster,
         prompts=prompts,
