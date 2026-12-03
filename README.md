@@ -63,7 +63,7 @@ A failure often happens late in a run. Replaying the whole run to test a fix spe
 
 **How it works.** The census already finds the event where each failed run first goes wrong. Save the run's state at the last settled point before that event. Run both arms of each pair from that same checkpoint: control continues with the current product, treatment with the change. Forks are short, and both arms share everything before the checkpoint, so most of the noise goes away. You need fewer pairs and pay less per pair.
 
-**What is product-specific.** Saving and restoring state. A conversation agent can replay the transcript up to the checkpoint and rebuild tool state by replaying the recorded tool calls. A simulation can snapshot its world. A coding agent can snapshot its file system. The product implements this, behind the boundary.
+**What is product-specific.** Saving and restoring state. A conversation agent can replay the transcript up to the checkpoint and rebuild tool state by replaying the recorded tool calls. A simulation can snapshot its state. A coding agent can snapshot its file system. The product implements this, behind the boundary.
 
 **What keeps forks honest** (these rules belong in the loop, whatever the product):
 
