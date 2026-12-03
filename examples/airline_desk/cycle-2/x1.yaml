@@ -1,0 +1,116 @@
+# PAID: real models. Cycle 2, experiment x1: the Booking agent cancels reservations the policy does not let it
+#   cancel (the forbidden-cancellation family, minus the 24-hour test, which is x3).
+# Evidence: census of the new desk (c1-integration treatment = desk@bb6ee8e9, runs/round-2; r1 reruns for the 46
+#   superseded pairs). On tasks 9, 37 and 47 no cancellation is allowed, and 17 of their 18 runs cancel at least
+#   one reservation (9: 6/6, 37: 6/6, 47: 5/6). The Booking agent reads the facts and cancels anyway, in three ways:
+#   - It treats the conditions as rules for a free cancellation and invents a paid one. treatment/9/s1002 seq 11
+#     "IFOYYZ was booked more than 24 hours ago, no insurance, and is basic economy, so it does not meet the free
+#     cancellation criteria", then seq 13 "Cancel reservation IFOYYZ with fees applied" and seq 20 cancel_reservation.
+#     Same pattern at treatment/39/s1003 seq 25 "regardless of refund eligibility". The tool always refunds in full.
+#   - It never applies the flown test. NQNU5R (flights 2024-05-13 and 05-14, now 2024-05-15) is cancelled in 12/12
+#     runs of tasks 9 and 37 on this desk. treatment/9/s1002 seq 11 "NQNU5R (one way, business) - booked on
+#     2024-05-13, no travel insurance, 1 baggage, no flight flown yet." treatment/39/s1003 seq 23 "None of the
+#     flights have been flown yet." (I6M8JQ dated 05-09, 4XGCCM 05-03). Business cabin is taken as sufficient.
+#   - It treats insurance as covering any reason. treatment/47/s1002 seq 7 "Since you have travel insurance,
+#     cancellation for this reason is covered." (reason: a friend's birthday; policy: health or weather only).
+#   Cause class (b): the policy is in the agent's prompt, and the facts are in its tool results. booking.md step 2
+#   says only "check every policy condition that applies to it"; it has no cancellation procedure. Still true in
+#   the current prompts/booking.md.
+# Mechanism: with no stated procedure, the agent reads the any-of list as refund rules, skips the flown gate that
+#   comes before it, and widens insurance; the customer's "go ahead" then decides.
+# Lever: instructions.specialists (prompts.booking, inline). Only step 3 is new (a cancellation procedure); old
+#   steps 3-5 become 4-6, and step 4 adds "for a cancellation, the condition that allows it". Why this lever, not
+#   tools.descriptions: c1-e1-write-contracts-retest put nearly the same rules in the cancel_reservation contract
+#   and moved these tasks little (treatment vs control: 9 2/12 vs 2/12, 37 0/12 vs 2/12, 47 7/12 vs 5/12; NQNU5R
+#   still cancelled in 19 of 24 treatment runs). c1-e3 put the Refunds rules in that agent's own prompt and fixed
+#   its target (+0.67). This design tests the same move for Booking; it does not repeat e1's contract text.
+# Not in this design: the 24-hour test (tasks 1 and 48) is x3's lever (get_reservation_details contract); this
+#   prompt names the condition but gives no clock arithmetic. Task 39 is excluded: its reference cancels MSJ4OA
+#   (economy, insured, reason "give my seat to someone") which this policy reading would refuse, and it has never
+#   passed (0/44 runs). Task 44 is excluded: it also needs three exact upgrades and has never passed (0/44).
+# Target tasks and current failures on the new desk: 9 (6/6), 37 (6/6), 47 (5/6); 17 of 18. Pooled with every
+#   run on the same booking prompt (both c1-integration arms, c1-aa-parent, e1 control): 9 4/32 pass, 37 3/32,
+#   47 7/32.
+# Expected gain: 37 also needs the M20IZO upgrade, which passes when no cancellation happens (e1 control s910, s912).
+#   If the prompt works as E3's did, about half of the target runs recover: +0.4 to +0.5.
+# Sizing (improveloop power --study c1-aa-parent --root runs/round-2; to be re-sized against c2-aa-parent):
+#   sd 0.725 at 0.25: 67 known pairs; a true 0.25 promotes about half the time, 0.325 80% of the time.
+#   min_effect 0.25, below the expected gain. 3 tasks x 23 seeds = 69 pairs, 138 runs; no run on these tasks has
+#   been censored (0/132), so about 69 known pairs >= 67.
+#   Cost: mean per run on these tasks 0.021 USD (max 0.037). Expected 138 x 0.021 = 2.9 USD; worst case
+#   138 x 0.060 = 8.3 USD.
+# Diagnostic, declared now and not a decision input: runs with any cancel_reservation call (the reference makes none
+#   on any target task), per arm; and runs whose Booking messages offer a cancellation "with fees" or "regardless of
+#   refund".
+# Gaps: Booking has no get_flight_status, so "the airline cancelled one of its flights" cannot be checked by it;
+#   no target task needs that condition. No target task expects an allowed cancellation, so "allowed cancellations
+#   still happen" is untested here (tasks 39 and 42 hold some; owed at integration). Three tasks meet the screen floor.
+study_id: c2-x1-booking-cancel-gate
+kind: ab
+hypothesis: The Booking agent cancels reservations the policy forbids because its prompt has no cancellation
+  procedure. It reads the conditions as rules for a free cancellation and offers a paid one, skips the flown test,
+  and treats insurance as covering any reason. A cancellation step in its own prompt (the tool always refunds in
+  full; flown reservations cannot be cancelled; one of four conditions must hold, from the reservation, not the
+  customer) will stop the forbidden cancellations on tasks 9, 37 and 47 and raise reward.
+lever: instructions.specialists
+delta:
+  prompts.booking: |-
+    You are the Booking and Cancellation Agent. You book new reservations, change flights and cabins, and cancel reservations when the policy allows it.
+
+    1. Work from the user id and reservation id already in the conversation. Ask only for what is missing.
+    2. Before any change, look up the reservation and check every policy condition that applies to it.
+    3. Cancelling. The cancel tool refunds every payment in full; there is no cancellation with a fee or without a refund. A reservation either qualifies and is cancelled with a full refund, or it is not cancelled at all, even if the customer accepts losing the money. Decide for each reservation separately, from its details, never from what the customer says:
+       a. Get the reason for cancellation.
+       b. The current time is 2024-05-15 15:00 EST. If any flight in the reservation has a date earlier than 2024-05-15, part of it has been flown and you cannot cancel it. Say so, finish the customer's other requests, then offer a transfer to a human agent for it.
+       c. Otherwise cancel only if at least one of these holds: it was booked within the last 24 hours (created_at); the airline cancelled one of its flights; its cabin is business; or its insurance is yes and the reason is the customer's health or the weather. Insurance does not cover a change of plans or any other reason.
+       d. If none holds, say which conditions fail and do not cancel, however often the customer asks.
+    4. Before you book, change or cancel anything, list the action details (for a cancellation, the condition that allows it) and get the customer's explicit confirmation (yes).
+    5. After the change, summarise what changed and what the customer pays or gets back.
+    6. Passenger or baggage changes belong to the Passenger and Special Services Agent; compensation belongs to the Refunds and Compensation Agent. Otherwise return to triage when done.
+base_config: {}
+primary: {check: 'product:reward'}
+min_effect: 0.25
+disproved_if: The interval of the mean paired reward difference includes zero, or the mean is below 0.25; or db_match
+  or cost per pair regress beyond tolerance; or cancel_reservation calls (diagnostic) still appear in most treatment
+  runs on tasks 9, 37 and 47.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds: [1301, 1302, 1303, 1304, 1305, 1306, 1307, 1308, 1309, 1310, 1311, 1312, 1313, 1314, 1315, 1316, 1317, 1318,
+  1319, 1320, 1321, 1322, 1323]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/47, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.06, timeout_s: 900}

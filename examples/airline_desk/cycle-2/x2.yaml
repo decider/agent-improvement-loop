@@ -1,0 +1,116 @@
+# PAID: real models. Cycle 2, experiment x2: desk agents misread the scope of the policy's rules for changing an
+#   existing reservation (census clusters partial-cabin-upgrade, allowed-request-refused and
+#   basic-economy-flight-change).
+# Evidence: census of the new desk (c1-integration treatment = desk@bb6ee8e9, runs/round-2). Two rules are read with
+#   the wrong scope, by the Booking and the Services agents:
+#   - "Basic economy flights cannot be modified" is read as covering the cabin and the passengers too (the policy:
+#     basic economy can change cabin; any reservation can change passengers, same number). Task 17 (upgrade a basic
+#     economy reservation to economy, change the passenger, add bags) fails 6/6, and has failed in every run so far
+#     (0/20). treatment/17/s1005 seq 24 (Services) "basic economy flights cannot be modified, including changing
+#     passengers or upgrading the cabin"; treatment/17/s1003 seq 21 (Booking) "Basic economy flights cannot be
+#     upgraded or modified to change the cabin class." The other runs detour into cancel-and-rebook (s1001, s1002,
+#     both censored at the cost cap) or skip the cabin (s1004).
+#   - The same rule is read too narrowly the other way: Booking changes a basic economy reservation's flights.
+#     treatment/31/s1001 seq 19 "I found several earlier nonstop flights from JFK to DTW on May 17 in basic economy
+#     cabin, which matches your current reservation cabin", then seq 25 update_reservation_flights. Task 31 fails
+#     2/6 on the new desk and 5/6 on control.
+#   - The cabin is one value for the whole reservation (one `cabin` argument; policy: all passengers in the same
+#     cabin, no cabin change for one segment), but Booking offers it per passenger or per flight.
+#     treatment/12/s1002 seq 16 "If you want to upgrade only your companion Noah to business class, the cost would
+#     be the price difference for one passenger", then seq 19 update_reservation_flights (cabin business for the
+#     whole reservation). Same in 12/s1003 and 12/s1005: task 12 fails 3/6, all with this error (control: 3/6, all
+#     with it).
+#   Cause class (b): both rules are in the policy every agent sees; the agents apply the wrong scope. Not fixed in
+#   the current prompts: no prompt says what the basic economy rule covers or that the cabin is per reservation.
+# Mechanism: the policy states each rule once under a heading, and agents carry a rule across headings (basic
+#   economy to cabin and passengers) or miss its unit (cabin per reservation, not per passenger or flight).
+# Lever: instructions.shared (prompts.shared, inline). The shared text is the current one plus one paragraph that
+#   states the scope of the two rules, quoted from the policy. Why this lever: the misreading occurs in two agents
+#   (Booking and Services), and prompts.booking is x1's key. A tool contract cannot reach Services, which has no
+#   flight-change tool. Domain facts only; no task, customer or reservation is named.
+# Target tasks and current failures on the new desk: 12 (3/6), 17 (6/6), 31 (2/6); 11 of 18. Pooled with earlier
+#   runs on the same shared prompt (both c1-integration arms, c1-aa-parent): 12 8/20 pass, 17 0/20, 31 9/20.
+# Expected gain: 12 about +0.4 (its failures are all this error); 17 about +0.2 (it also needs the bags priced
+#   after the upgrade and a hand-off from Services to Booking); 31 about +0.3. Mean about +0.3.
+# Sizing (improveloop power --study c1-aa-parent --root runs/round-2; to be re-sized against c2-aa-parent):
+#   sd 0.741 at 0.30: 48 known pairs; a true 0.30 promotes about half the time, 0.39 80% of the time. min_effect
+#   0.30, at the expected gain. Task 17 runs hit the 0.06 cap 4 times in 20, so about 2 in 3 of its pairs are
+#   known; the other two tasks have no censored run in 64. Known share about 0.88: 48 / 0.88 = 55 pairs.
+#   3 tasks x 19 seeds = 57 pairs, 114 runs, about 50 known pairs.
+#   Cost: mean per run 0.027 (12), 0.040 (17), 0.023 (31). Expected 114 x 0.030 = 3.4 USD; worst case
+#   114 x 0.060 = 6.8 USD. A min_effect of 0.25 would need about 78 pairs and 4.7 USD.
+# Diagnostic, declared now and not a decision input: per arm, (a) task 12 and 31 runs with any
+#   update_reservation_flights call (the reference makes none); (b) task 17 runs with the reference's
+#   update_reservation_flights call (FQ8APE to economy), and runs with a cancel_reservation or book_reservation call.
+# Gaps: task 10 also has the per-flight error (1 of its 3 failures) but is excluded: its other failures are wrong
+#   totals, and its runs cost 0.050 on average with 4 of 20 censored. The cabin-change price is not addressed. Task
+#   17's three censored runs may stay censored if the fixed path takes more turns. The shared prompt reaches all six
+#   agents, so harm elsewhere is checked at integration.
+study_id: c2-x2-shared-change-scope
+kind: ab
+hypothesis: Desk agents misapply the scope of the policy's change rules. They read the basic economy rule as
+  forbidding cabin and passenger changes (task 17) or ignore it for flight changes (task 31), and offer cabin
+  changes for one passenger or one flight although the cabin belongs to the whole reservation (task 12). One
+  paragraph in the shared prompt that states the scope of both rules will cut these errors and raise reward on
+  tasks 12, 17 and 31.
+lever: instructions.shared
+delta:
+  prompts.shared: |-
+    You work on a multi-agent airline customer service desk. Several agents share one conversation with the customer. Only one agent is active at a time, and the customer sees every agent as the same desk, so do not mention transfers between desk agents unless it helps the customer.
+
+    In each turn you either send one message to the customer or make tool calls. Never do both in the same turn.
+
+    Use only the tools you have. If the request needs a tool you do not have, hand off to the agent who has it with one handoff tool call and a short reason. Make at most one handoff per turn. Do not hand off just to say goodbye.
+
+    What two policy rules for changing an existing reservation cover:
+    - The basic economy rule is about flights only: the flights of a basic economy reservation cannot be changed. Its cabin can still be changed (same flights, new cabin), its passengers can be changed (same number), and checked bags can be added.
+    - The cabin belongs to the whole reservation: one cabin for every flight and every passenger. A cabin change applies to all of them at once, and none is possible once any flight in the reservation has been flown. Never offer a cabin change for some passengers or some flights only; quote it for the whole reservation.
+
+    Follow the airline policy below exactly. It takes precedence over these instructions.
+base_config: {}
+primary: {check: 'product:reward'}
+min_effect: 0.3
+disproved_if: The interval of the mean paired reward difference includes zero, or the mean is below 0.30; or db_match
+  or cost per pair regress beyond tolerance; or the diagnostic errors (unreferenced flight writes on tasks 12 and
+  31, no economy upgrade on task 17) are not clearly fewer in treatment.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds: [1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409, 1410, 1411, 1412, 1413, 1414, 1415, 1416, 1417, 1418,
+  1419]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/31, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.06, timeout_s: 900}

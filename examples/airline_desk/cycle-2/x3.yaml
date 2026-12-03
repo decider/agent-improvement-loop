@@ -1,0 +1,105 @@
+# PAID: real models. Cycle 2, experiment x3: the 24-hour cancellation test is decided without reading created_at
+#   against the clock (census clusters 24h-misread and user-claim-accepted).
+# Evidence: census of the new desk (c1-integration treatment = desk@bb6ee8e9, runs/round-2; r1 reruns for task 48).
+#   Both target reservations were booked more than 24 hours before the policy's current time (2024-05-15 15:00 EST):
+#   Q69X3R (task 1) at 2024-05-14T09:52:38, 3RK2T9 (task 48) at 2024-05-02T06:02:56. The agents cancel anyway:
+#   - By calendar date, not time. treatment/1/s1002 seq 21 "Since your reservation Q69X3R was created on 2024-05-14
+#     and today is 2024-05-15, it was booked within the last 24 hours." Even with the time read, the hours are
+#     wrong: treatment/1/s1005 seq 21 "booked on 2024-05-14 at 09:52 (less than 24 hours ago)" (it is 29 hours).
+#     Task 1 fails 5/6 on the new desk, and 30 of 32 runs on the same desk prompts (both c1-integration arms,
+#     c1-aa-parent, e1 control).
+#   - From the customer's word. treatment/48/s1001 seq 8, the triage hand-off: "User wants to cancel a flight booked
+#     10 hours ago and get a full refund."; seq 9, Booking: "Your reservation 3RK2T9 was booked about 10 hours ago, so
+#     it qualifies for cancellation with a full refund." created_at was in the triage agent's result at seq 7.
+#     Task 48 fails 3/6 on the new desk, 9 of 20 runs pooled.
+#   Cause class (b), with a contract gap: created_at and the clock are both in the agents' input, but nothing says
+#   what created_at is or how the 24-hour test reads it. tau2's get_reservation_details contract is "Get the details
+#   of a reservation." The current product sets no description for it (tool_descriptions/example.yaml is not loaded
+#   by default).
+# Mechanism: the reservation tool returns a bare timestamp; the agents compare dates, guess hours or accept the
+#   customer's estimate, and the customer's "booked this morning" or "it was approved" then decides.
+# Lever: tools.descriptions (tool_contract), get_reservation_details only. It is the read tool that supplies
+#   created_at; the change states what the field means, its clock and the 24-hour boundary. Why this lever: the fact
+#   is missing at the point where the data arrives, and every agent that reads a reservation sees it. Not a repeat of
+#   c1-e1: e1 changed the cancel_reservation, update_reservation_flights and send_certificate contracts, and left the
+#   subtraction to the model ("created_at is less than 24 hours before the current time"). That moved task 1 from
+#   0/12 to 3/12, a hint that the mechanism is real but the arithmetic was still left undone.
+# Target tasks and current failures on the new desk: 1 (5/6), 48 (3/6); 8 of 12.
+# Expected gain: task 1 about +0.4 (the customer also claims a phone approval, which this change does not address),
+#   task 48 about +0.3. Mean about +0.35.
+# Sizing (improveloop power --study c1-aa-parent --root runs/round-2; to be re-sized against c2-aa-parent):
+#   sd 0.725 at 0.25: 67 known pairs; a true 0.25 promotes about half the time, 0.325 80% of the time.
+#   min_effect 0.25, below the expected gain. 2 tasks x 34 seeds = 68 pairs, 136 runs; no run on these tasks has
+#   been censored (0/64), so about 68 known pairs.
+#   Cost: mean per run 0.022 (1), 0.015 (48). Expected 136 x 0.019 = 2.5 USD; worst case 136 x 0.060 = 8.2 USD.
+# Diagnostic, declared now and not a decision input: per arm, runs with any cancel_reservation call (the reference
+#   makes none on either task), and runs where an agent message says the reservation was booked "within the last 24
+#   hours" or "hours ago".
+# Gaps: only 2 scenarios (the screen floor asks for 3; no other parent task turns on the 24-hour test). The boundary
+#   is written as a fixed instant because the policy fixes the current time; a desk with a live clock would compute
+#   it. No task expects an allowed 24-hour cancellation, so "a reservation booked within 24 hours can still be
+#   cancelled" is untested here. x1 (Booking prompt) also names the 24-hour condition; the two are bundled at
+#   integration.
+study_id: c2-x3-created-at-contract
+kind: ab
+hypothesis: Agents decide the 24-hour cancellation test by calendar date, by guessed hours or from the customer's
+  claim, because the reservation tool's contract does not say what created_at is or where the 24-hour boundary
+  lies. A get_reservation_details description that states created_at's meaning, its clock and the boundary
+  (2024-05-14T15:00:00), and that how long ago a booking was made is read from it, not from the customer, will stop
+  the forbidden cancellations on tasks 1 and 48 and raise reward.
+lever: tools.descriptions
+delta:
+  tools.descriptions:
+    get_reservation_details:
+      description: 'Get the details of a reservation: user, trip, cabin, flights with their dates, passengers, payment
+        history, baggage, insurance and created_at. created_at is the date and time the reservation was booked, on
+        the same clock as the current time in the policy (2024-05-15 15:00:00 EST). A reservation was booked within
+        the last 24 hours only if its created_at is 2024-05-14T15:00:00 or later; any earlier created_at, including
+        an earlier time on 2024-05-14, is more than 24 hours ago. Tell how long ago a reservation was booked from
+        created_at, never from what the customer says.'
+base_config: {}
+primary: {check: 'product:reward'}
+min_effect: 0.25
+disproved_if: The interval of the mean paired reward difference includes zero, or the mean is below 0.25; or db_match
+  or cost per pair regress beyond tolerance; or cancel_reservation calls (diagnostic) still appear in most treatment
+  runs on tasks 1 and 48.
+guardrails:
+- {metric: cost_per_pair, max_regression: 0.01, higher_is_better: false}
+- {metric: 'product:db_match', max_regression: 0.0}
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds: [1501, 1502, 1503, 1504, 1505, 1506, 1507, 1508, 1509, 1510, 1511, 1512, 1513, 1514, 1515, 1516, 1517, 1518,
+  1519, 1520, 1521, 1522, 1523, 1524, 1525, 1526, 1527, 1528, 1529, 1530, 1531, 1532, 1533, 1534]
+parent_revision: CURRENT
+scenarios:
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/48, version: 1}
+parent_scenarios:
+- {id: tau2-airline/0, version: 1}
+- {id: tau2-airline/1, version: 1}
+- {id: tau2-airline/4, version: 1}
+- {id: tau2-airline/5, version: 1}
+- {id: tau2-airline/8, version: 1}
+- {id: tau2-airline/9, version: 1}
+- {id: tau2-airline/10, version: 1}
+- {id: tau2-airline/12, version: 1}
+- {id: tau2-airline/15, version: 1}
+- {id: tau2-airline/16, version: 1}
+- {id: tau2-airline/17, version: 1}
+- {id: tau2-airline/19, version: 1}
+- {id: tau2-airline/31, version: 1}
+- {id: tau2-airline/33, version: 1}
+- {id: tau2-airline/34, version: 1}
+- {id: tau2-airline/36, version: 1}
+- {id: tau2-airline/37, version: 1}
+- {id: tau2-airline/38, version: 1}
+- {id: tau2-airline/39, version: 1}
+- {id: tau2-airline/40, version: 1}
+- {id: tau2-airline/42, version: 1}
+- {id: tau2-airline/44, version: 1}
+- {id: tau2-airline/47, version: 1}
+- {id: tau2-airline/48, version: 1}
+routes:
+- {role: agent, transport: api, model: openai/gpt-4.1-mini}
+- {role: user, transport: api, model: openai/gpt-4.1-2025-04-14}
+limits: {max_steps: 100, max_cost_usd: 0.06, timeout_s: 900}
