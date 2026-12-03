@@ -24,7 +24,7 @@ Cycle 1 cost 32.64 USD with no unknown costs, including the held-out check; the 
 - **Result.** No loss larger than 0.10 on unseen tasks; the gain is not proven there (the interval includes zero). Pass rate 44/99 → 49/96, with 15 pairs recovered and 9 regressed.
 - **The mechanism replicates.** Tasks 2 and 27 are compensation requests that should get no certificate: 1/9 → 9/9 and 5/9 → 7/9.
 - **Not explained.** Tasks 22 and 24, booking changes the Refunds agent never handles, fell from 2/9 to 0/9 each. Probably noise, but nobody has read those runs.
-- **How.** Run from branch `frozen-c1`, whose desk files match the promoted revision. Each held-out task's first exposure is this study, so the verdict's evidence class is `heldout`. The confirmation is appended to the promotion record.
+- **How.** Run from tag `c1-heldout-frozen` (the branch `frozen-c1` in the registered design), whose desk files match the promoted revision. Each held-out task's first exposure is this study, so the verdict's evidence class is `heldout`. The confirmation is appended to the promotion record.
 
 ## What the loop caught
 
