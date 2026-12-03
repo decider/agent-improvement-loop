@@ -4,19 +4,31 @@ A loop that improves an agent or multi-agent system: run it, find its failure mo
 
 **Status:** the three interfaces below are frozen at version 1. The engine, the skills and two example products (an airline desk and a τ²-bench retail wrapper) run end to end.
 
-## Result: one cycle on a multi-agent airline desk
+## Result: two cycles on a multi-agent airline desk
 
-On a support desk of six agents (triage plus five specialists) running τ²-bench airline tasks on real models, one cycle of the loop raised the pass rate on 24 tasks from **43% to 56%** (+0.122 mean paired reward, 95% interval +0.036 to +0.209). December 2026; desk agents on `gpt-4.1-mini`, the simulated customer on `gpt-4.1`; 26.57 USD.
+On a support desk of six agents (triage plus five specialists) running τ²-bench airline tasks on real models, two cycles of the loop raised the pass rate on 24 tasks from **43% to 66%**. Each cycle kept only the fixes that held up in a paired comparison on all 24 tasks:
+
+| Cycle | Pass rate, all 24 tasks | Mean paired reward (95% interval) | Fixes kept |
+|---|---|---|---|
+| 1 | 43% → 56% | +0.122 (+0.036, +0.209) | 1 of 3 |
+| 2 | 53% → 66% | +0.126 (+0.042, +0.210) | 3 of 3 |
+
+Cycle 2's control re-measured the cycle-1 desk on fresh seeds at 53%. Added up, the two cycles gain about +0.25 reward (interval about +0.13 to +0.37). December 2026; desk agents on `gpt-4.1-mini`, the simulated customer on `gpt-4.1`; 54.19 USD for both cycles.
 
 | Fix tested | Evidence | Decision |
 |---|---|---|
-| Refunds agent gets the policy's full compensation conditions | +0.672 on its 2 target tasks; +0.122 on all 24 | kept |
+| Refunds agent gets the policy's full compensation conditions | +0.672 on its 2 target tasks; +0.122 on all 24 | kept (cycle 1) |
 | Write tools state the rules they do not check | +0.140 in an earlier round; +0.052 on fresh seeds, interval includes zero | dropped: the earlier gain was noise |
 | Search tools state how prices add up | wrong prices fell, but reward fell by 0.200 | dropped: harmful |
+| Booking agent gets a cancellation procedure | +0.485 on its 3 target tasks | kept (cycle 2) |
+| Shared prompt says what each change rule covers | +0.392 on its 3 target tasks | kept (cycle 2) |
+| Reservation tool says how to read the 24-hour test | +0.529 on its 2 target tasks | kept (cycle 2) |
 
-**Held-out check.** On 11 tasks the loop had never run, the kept fix did no measurable harm: +0.062, interval −0.042 to +0.156, which rules out a loss larger than 0.10. The gain itself is not proven there, since the interval includes zero. On held-out task 2, a compensation request, the pass rate went from 1/9 to 9/9.
+Cycle 2's three fixes together: +0.126 on all 24 tasks, and runs that cancel a reservation the policy forbids fell from 44 to 17 of 144. Every change is to the desk's own prompts and tool descriptions; τ²-bench's policy, tasks, tools and graders are unchanged.
 
-Every number comes from a pre-registered, power-checked comparison of two arms on the same tasks and seeds. Write-up: `docs/cycles.md`. Census of the new desk's errors: `examples/airline_desk/cycle-1/census/`.
+**Held-out check (cycle 1).** On 11 tasks the loop had never run, the cycle-1 fix did no measurable harm: +0.062, interval −0.042 to +0.156, which rules out a loss larger than 0.10. The gain itself is not proven there, since the interval includes zero. On held-out task 2, a compensation request, the pass rate went from 1/9 to 9/9. Cycle 2 has no held-out check: every usable held-out task was exposed in cycle 1.
+
+Every number comes from a pre-registered, power-checked comparison of two arms on the same tasks and seeds. Write-up, with what is not explained: `docs/cycles.md`. Results page: `docs/results-page/index.html`.
 
 ## Try it
 
@@ -53,7 +65,7 @@ One cycle:
 5. **Integrate.** Bundle only the promoted changes in one integration study on the whole cohort, a no-harm check. If it passes, write them into the product. Log the losers with their numbers, so nobody retries them blind.
 6. **Rerun.** The product has changed, so the next cycle starts from a fresh census. The integration's treatment arm already is that rerun; the next cycle's A/Bs need an A/A on the new revision.
 
-Run the experiments of one cycle at the same time, and cycles one after another. `docs/cycles.md` shows one full cycle on the airline desk with the real numbers: three fixes tested, two dropped, one integrated, and the pass rate up from 43% to 56% on all 24 tasks.
+Run the experiments of one cycle at the same time, and cycles one after another. `docs/cycles.md` shows two full cycles on the airline desk with the real numbers: six fixes tested, two dropped, four integrated, and the pass rate up from 43% to 66% on all 24 tasks.
 
 ## Speeding up iteration with checkpoints
 

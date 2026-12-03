@@ -27,3 +27,7 @@ On task 1 the agent compares calendar dates ("created on 2024-05-14 and today is
 - **Tasks 39 and 44:** neither has ever passed (0 of 44 runs). Task 39's reference cancels a booking the policy seems to forbid; report it to the scenario owner. Task 44 also needs three exact upgrades.
 - **Simulator deviations (3):** the simulated customer's fault (class c), so no desk lever applies.
 - **Task 10:** left out of x2. Its other failures are wrong totals, and its runs are costly and often censored.
+
+## Outcome (3 December 2026)
+
+All three promoted against `c2-aa-parent`, sized on its 91 known pairs: x1 +0.485, x2 +0.392, x3 +0.529. Together in `c2-integration` (`integration.yaml`): +0.126 on all 24 tasks, interval +0.042 to +0.210, pass rate 76/143 → 95/144. All three are now in the desk (`e6fbdfb0`). x2 did not fix task 17 (0 of 19 in both arms); its gain came from tasks 12 and 31. Write-up: `docs/cycles.md`.

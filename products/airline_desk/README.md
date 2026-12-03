@@ -53,7 +53,7 @@ All levers are config keys, so a study changes config, not files. Config is a fl
 | `prompts.<agent>` | a file name in `prompts/` (`*.md`), or inline text | `<agent>.md` |
 | `prompts.shared` | as above | `shared.md` |
 | `handoffs` | a roster file in this folder (`*.yaml`), or an inline roster mapping | `handoffs.yaml` (`handoffs_hub.yaml` is a strict hub variant) |
-| `tools.descriptions` | mapping of tool name to description, or to `{description, parameters: {arg: text}}`; or a file name in `tool_descriptions/` | none |
+| `tools.descriptions` | mapping of tool name to description, or to `{description, parameters: {arg: text}}`; or a file name in `tool_descriptions/` | `desk.yaml` (since cycle 2; a config that sets the key replaces it whole) |
 | `agent.temperature` | number | the caller's `llm_args` |
 | `agent.max_output_tokens` | positive integer, sent as `max_tokens` | none |
 | `agent.max_handoffs_per_turn` | positive integer | 4 |
