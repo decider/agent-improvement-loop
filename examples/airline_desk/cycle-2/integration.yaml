@@ -11,7 +11,7 @@
 # Power (improveloop power --study c2-aa-parent --harm-margin 0.10 --min-effect 0.15): 48 known pairs.
 # Size: 24 tasks x 6 fresh seeds (2001-2006) = 144 pairs, 288 runs, so the gain itself is measured to about
 #   +/-0.10, as in cycle 1. Per-run cap 0.08 in both arms (x2 lost 6 runs to the 0.06 cap). Worst case
-#   288 x 0.08 = 23.04 USD; its campaign c2-integ is capped at 20 USD. Expected about 7 USD.
+#   288 x 0.08 = 23.04 USD; its campaign c2-integ is capped at 24 USD (project worst case 113.2 of 115). Expected about 7 USD.
 study_id: c2-integration
 kind: integration
 hypothesis: The three cycle-2 winners together (x1 Booking cancellation steps, x2 change rules in the shared prompt,
