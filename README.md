@@ -4,6 +4,18 @@ A loop that improves an agent or multi-agent system: run it, find its failure mo
 
 **Status:** the three interfaces below are frozen at version 1. The engine, the skills and two example products (an airline desk and a τ²-bench retail wrapper) run end to end.
 
+## Result: one cycle on a multi-agent airline desk
+
+On a support desk of six agents (triage plus five specialists) running τ²-bench airline tasks on real models, one cycle of the loop raised the pass rate on 24 tasks from **43% to 56%** (+0.122 mean paired reward, 95% interval +0.036 to +0.209). December 2026; desk agents on `gpt-4.1-mini`, the simulated customer on `gpt-4.1`; 26.57 USD.
+
+| Fix tested | Evidence | Decision |
+|---|---|---|
+| Refunds agent gets the policy's full compensation conditions | +0.672 on its 2 target tasks; +0.122 on all 24 | kept |
+| Write tools state the rules they do not check | +0.140 in an earlier round; +0.052 on fresh seeds, interval includes zero | dropped: the earlier gain was noise |
+| Search tools state how prices add up | wrong prices fell, but reward fell by 0.200 | dropped: harmful |
+
+Every number comes from a pre-registered, power-checked comparison of two arms on the same tasks and seeds. Write-up: `docs/cycles.md`. Census of the new desk's errors: `examples/airline_desk/cycle-1/census/`.
+
 ## Try it
 
 ```sh
