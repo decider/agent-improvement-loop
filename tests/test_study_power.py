@@ -75,6 +75,13 @@ def test_sizing_has_no_band_term():
         pairs_needed(0.5, 0.15, band=0.12)  # type: ignore[call-arg]
 
 
+def test_superseded_pairs_do_not_lower_the_known_share():
+    """A setup rerun replaces crashed pairs; the replaced pairs are out of the evidence, not unknown."""
+    counts = {"recovered": 10, "regressed": 9, "unchanged": 72, "unknown": 3, "censored": 2, "superseded": 41}
+    var = variance_of({**R2_AA, "n": 91, "discordant": 19, "counts": counts})
+    assert var.known_share == pytest.approx(91 / 96)
+
+
 def test_a_true_effect_of_min_effect_meets_the_mean_test_about_half_the_time():
     sd, d = 0.6, 0.15
     n = pairs_needed(sd, d)

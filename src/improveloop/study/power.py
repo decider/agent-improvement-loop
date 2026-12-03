@@ -227,7 +227,8 @@ def variance_of(v: dict[str, Any]) -> Variance:
         if v.get("denominator") != "known_pairs":
             raise ValueError(f"verdict of {v['study_id']} has no discordant count; recompute it with this version")
         discordant = counts.get("recovered", 0) + counts.get("regressed", 0)
-    ran = sum(counts.values()) - counts.get("pending", 0)
+    # Pairs a setup rerun superseded are out of the evidence; their rerun pairs are counted instead.
+    ran = sum(counts.values()) - counts.get("pending", 0) - counts.get("superseded", 0)
     return variance(pairs=v["n"], discordant=discordant, mean=v.get("mean_diff") or 0.0, sd_measured=sd,
                     known_share=(v["n"] / ran) if ran else 0.0, source=v["study_id"])
 
