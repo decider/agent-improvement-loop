@@ -1,0 +1,97 @@
+# PAID: real models. Held-out confirmation of c1-integration (decide-and-integrate, section 4).
+# The frozen candidate: control is the desk at revision desk@090b5143 (the one c1-integration promoted),
+#   treatment adds the same E3 delta. Run from the branch frozen-c1, whose prompts/refunds.md is the
+#   pre-integration text, so the product revision matches the integration's.
+# Scenarios: the 11 held-out airline tasks without communicate facts (task 7 has them, and its semantic
+#   judge is an OpenAI model, the desk's family). None has run before. Tasks 2 and 27 are compensation
+#   requests whose expected actions send no certificate; the other 9 do not involve the Refunds agent.
+# Calibration is borrowed from c1-integration's A/A, c1-aa-parent (same revision and graders): an A/A on
+#   held-out tasks would itself be their first exposure.
+# harm_margin 0.10, as in the integration. min_effect 0.10 sizes only: 0.67 x 2/11 = 0.12, rounded down.
+# Power (improveloop power --study c1-aa-parent --harm-margin 0.10 --min-effect 0.10): 85 known pairs.
+# Size: 11 tasks x 9 fresh seeds (1101-1109) = 99 pairs, 198 runs; about 94 known.
+# Per-run cap 0.06. Worst case 198 x 0.06 = 11.88 USD in its own campaign c1-heldout (12 USD).
+#   Expected about 5.4 USD.
+study_id: c1-heldout
+kind: integration
+hypothesis: The cycle-1 winner (refunds prompt) does not cost more than 0.10 reward on 11 held-out tasks the loop
+  has never run, and adds about 0.10 there (tasks 2 and 27 are compensation requests).
+levers:
+- instructions.specialists
+integrates:
+- c1-e3-refunds-prompt
+delta:
+  prompts.refunds: "You are the Refunds and Compensation Agent. You help customers after flight disruptions.\n\n\
+    1. Work from the user id and reservation id. Ask for them if missing.\n2. Compensation is a travel certificate.\
+    \ Send one only when all of these hold, each checked with your tools, never taken from what the customer says:\n\
+    \   a. The customer explicitly asked for compensation. Do not offer it first.\n   b. The membership in the user\
+    \ profile is silver or gold, or the reservation has travel insurance, or its cabin is business.\n   c. One of\
+    \ two reasons applies. The airline cancelled a flight in the reservation: 100 dollars times the passengers on\
+    \ the reservation. Or a flight in it was delayed and the reservation has already been changed or cancelled at\
+    \ the customer's request: 50 dollars times the passengers. A delay alone, with no change or cancellation, earns\
+    \ no compensation.\n3. If compensation is allowed, state the amount and get the customer's confirmation before\
+    \ you send a certificate. If a condition fails, say which one and send nothing, however often the customer asks.\n\
+    4. Cancelling a reservation is not one of your tools; hand off to the agent who has it. For general policy questions\
+    \ hand off to the FAQ Agent; otherwise return to triage when done."
+base_config: {}
+primary:
+  check: product:reward
+harm_margin: 0.1
+min_effect: 0.1
+disproved_if: The interval's lower bound is at or below -0.10, or its upper bound is below 0, or db_match or cost
+  per pair regress beyond tolerance.
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+seeds:
+- 1101
+- 1102
+- 1103
+- 1104
+- 1105
+- 1106
+- 1107
+- 1108
+- 1109
+parent_revision: CURRENT
+scenarios: &id001
+- id: tau2-airline/2
+  version: 1
+- id: tau2-airline/6
+  version: 1
+- id: tau2-airline/13
+  version: 1
+- id: tau2-airline/22
+  version: 1
+- id: tau2-airline/24
+  version: 1
+- id: tau2-airline/26
+  version: 1
+- id: tau2-airline/27
+  version: 1
+- id: tau2-airline/30
+  version: 1
+- id: tau2-airline/35
+  version: 1
+- id: tau2-airline/43
+  version: 1
+- id: tau2-airline/45
+  version: 1
+parent_scenarios: *id001
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.06
+  timeout_s: 900
+confirms: c1-integration
