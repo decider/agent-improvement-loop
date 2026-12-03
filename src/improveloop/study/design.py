@@ -27,7 +27,8 @@ POWER = 0.80  # chance of detecting min_effect; a design's power may only be hig
 LEGACY = "legacy"  # validation context for designs stored before min_effect was required
 # Fields added after designs were first stored: left out of the hash while at their default,
 # so a design stored earlier keeps its registered hash.
-_LATER_FIELDS: dict[str, Any] = {"power": POWER, "harm_margin": None, "integrates": [], "levers": []}
+_LATER_FIELDS: dict[str, Any] = {"power": POWER, "harm_margin": None, "integrates": [], "levers": [],
+                                 "confirms": None}
 
 
 class _Strict(BaseModel):
@@ -82,6 +83,8 @@ class StudyDesign(_Strict):
                                       "in the primary metric across the parent cohort we accept.")
     integrates: tuple[str, ...] = Field(default=(), description="integration only, required: the promoted A/B "
                                         "studies whose deltas this bundles.")
+    confirms: str | None = Field(default=None, description="integration only: the promoted integration study this "
+                                 "one confirms on reserved held-out scenarios, borrowing its A/A (since 2026-12-03).")
     power: float = Field(default=POWER, ge=POWER, lt=1, description="Chance of detecting min_effect. Only stricter.")
     guardrails: tuple[Guardrail, ...]
     sample_floor: int = Field(ge=1)
@@ -125,6 +128,9 @@ class StudyDesign(_Strict):
                                  "parent cohort it accepts")
             if not self.integrates:
                 raise ValueError("an integration design lists in `integrates` the promoted A/B studies it bundles")
+        if self.confirms is not None and (self.kind != "integration" or self.confirms == self.study_id):
+            raise ValueError("confirms belongs to integration designs only and names another study: the promoted "
+                             "integration this design confirms on held-out scenarios")
         if len(set(self.integrates)) != len(self.integrates) or self.study_id in self.integrates:
             raise ValueError("integrates lists other studies, each once")
         if self.kind in ("ab", "integration") and not legacy and self.confidence < 1 - ALPHA - 1e-12:
@@ -219,7 +225,9 @@ def registered_hashes(store: Store, study_id: str) -> list[str]:
 
 def plan(store: Store, design: StudyDesign, *, manifest: LeverManifest | None = None,
          by: str = "loop", at: str | None = None) -> list[RunRequest]:
-    """Register the design, append its index entries, log held-out runs and return the requests."""
+    """Register the design, append its index entries, log held-out runs and return the requests.
+
+    Planning the same design again adds nothing: index entries and held-out exposures are logged once."""
     if manifest is not None and (problems := design.check_levers(manifest)):
         raise ValueError(f"design does not fit the levers file: {problems}")
     register(store, design, at=at)
@@ -230,6 +238,8 @@ def plan(store: Store, design: StudyDesign, *, manifest: LeverManifest | None = 
             store.add_index(entry)
     for scenario in design.scenarios:
         ids = tuple(r.run_id for r, _ in pairs if r.scenario == scenario)
+        if heldout.runs_logged(store, scenario, ids):
+            continue  # planned before: its exposure is logged once, never twice
         heldout.log_exposure(store, scenario, "run", run_ids=ids, by=by, reason=f"study {design.study_id}", at=at)
     return [r for r, _ in pairs]
 

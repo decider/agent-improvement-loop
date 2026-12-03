@@ -82,9 +82,15 @@ winners. Re-proving a diluted gain there would need about 1,200 pairs.
 
 ## 4. Held-out confirmation
 
-Run the frozen candidate once on the reserved held-out scenarios. Record each
-exposure in the held-out ledger. Keep failed confirmations. If a held-out result
-guides another edit, those cases become dev and new held-out cases are needed.
+Copy the promoted integration's design; change only these fields:
+```yaml
+confirms: orders-int-1   # integrates, levers, delta, base_config, primary as in it
+scenarios: [{id: held-07, version: 1}]         # split heldout, never read or run
+parent_scenarios: [{id: held-07, version: 1}]  # = scenarios; own study_id, harm_margin, min_effect
+```
+It borrows the integration's A/A (one on held-out cases would spend them), uses
+`no-harm-v1` and is refused before spend otherwise. Keep failed confirmations; a
+result that guides an edit makes those cases dev ([detail](../../docs/study-design.md#held-out-confirmation)).
 
 ## 5. Promotion record and approval
 
@@ -93,9 +99,9 @@ scope); quote the delegation in the record. The record holds: study id,
 decision, candidate and main revisions tested, design hash, metric and
 guardrail tables with both denominators, integration and held-out results,
 spend (known total plus unknown count), approver and date.
-Write it with `improveloop.study.promote(...)`; it refuses unless an integration
-verdict on the current revision decided promote, and records the A/B studies
-that integration bundled.
+Write it with `improveloop.study.promote(...)`; it needs a promote integration
+verdict on the current revision, and records its A/B studies and any cited
+held-out confirmation (add a later one with `confirm_promotion`).
 
 Merge only after approval and by the repository's own rules. Keep accepted,
 merged and deployed revisions distinct.

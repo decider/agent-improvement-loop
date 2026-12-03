@@ -22,7 +22,8 @@ from .records import ScenarioRef
 from .store import IndexEntry, Store
 from .study import StudyDesign, guardrail_problems, plan, summarize_study, verdict
 from .study import heldout
-from .study.baseline import official_heads
+from .study.baseline import official_heads, registered_at
+from .study.confirmation import confirmation_problems
 from .study.design import ARMS, load_design
 from .study.evidence import StaleEvidence, now, scenario_key
 from .study.integration import integration_problems
@@ -187,6 +188,11 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
     An ``integration`` design is refused unless every study it ``integrates`` has an official
     ``promote`` A/B verdict on this revision and grader version, and its delta is exactly the union
     of their deltas (``study.integration.integration_problems``).
+
+    A held-out confirmation (an integration with ``confirms``) is refused unless it runs only unexposed
+    held-out scenarios and freezes the candidate of an integration that decided ``promote`` on this
+    revision and grader version (``study.confirmation.confirmation_problems``). Its power check borrows
+    that integration's A/A.
     """
     store = Store(root)
     if design.parent_revision == CURRENT:
@@ -210,6 +216,10 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
         result.problems += integration_problems(
             store, design, revision=design.parent_revision, grader_version=grader_version(project.graders),
             evaluator_version=evaluator_version(project.graders, design.scenarios))
+        result.problems += confirmation_problems(
+            store, design, revision=design.parent_revision, grader_version=grader_version(project.graders),
+            evaluator_version=evaluator_version(project.graders, design.scenarios),
+            before=registered_at(store, design.study_id))
         result.power = check_power(store, design, grader_version=grader_version(project.graders),
                                    evaluator_version=evaluator_version(project.graders, design.scenarios))
         result.problems += list(result.power.problems)

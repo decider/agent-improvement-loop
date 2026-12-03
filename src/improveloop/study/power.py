@@ -53,6 +53,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ..store import Store
 from .baseline import find_baseline, registered_at
+from .confirmation import borrowed_baseline
 from .design import ALPHA, POWER, StudyDesign
 from .evidence import load_runs, run_cost, scenario_key
 
@@ -271,6 +272,10 @@ class PowerCheck(_Model):
     estimated_cost_usd: float | None = None  # runs needed for required_pairs x cost per run
     suggested_max_cost_usd: float | None = None
     problems: tuple[str, ...] = ()
+    confirms: str | None = None  # a held-out confirmation: the A/A is borrowed from this integration
+
+    def _source(self) -> str:
+        return f"A/A {self.baseline}" + ("" if self.confirms is None else f", borrowed from {self.confirms}")
 
     def text(self) -> str:
         if self.kind not in POWERED_KINDS:
@@ -280,10 +285,10 @@ class PowerCheck(_Model):
         cost = "unknown" if self.estimated_cost_usd is None else f"about ${self.estimated_cost_usd:.2f}"
         if self.harm_margin is not None:
             return (f"Power (no-harm): ruling out a loss larger than harm_margin {self.harm_margin:g} at an expected "
-                    f"gain of {self.min_effect:g} needs {self.required_pairs} known pairs (A/A {self.baseline}, sd "
+                    f"gain of {self.min_effect:g} needs {self.required_pairs} known pairs ({self._source()}, sd "
                     f"{self.sd:.3f}); the design plans {self.planned_pairs}, about {self.expected_known_pairs} known. "
                     f"Cost at the required size: {cost}.")
-        return (f"Power: min_effect {self.min_effect:g} needs {self.required_pairs} known pairs (A/A {self.baseline}, "
+        return (f"Power: min_effect {self.min_effect:g} needs {self.required_pairs} known pairs ({self._source()}, "
                 f"sd {self.sd:.3f}); the design plans {self.planned_pairs}, about "
                 f"{self.expected_known_pairs} known. Cost at the required size: {cost}.")
 
@@ -315,14 +320,23 @@ def check_power(store: Store, design: StudyDesign, *, grader_version: str | None
     if design.kind not in POWERED_KINDS:
         return PowerCheck(**base)
     keys = [scenario_key(s) for s in design.scenarios]
-    found = find_baseline(store, revision=design.parent_revision, check=design.primary.check, scenarios=keys,
-                          evaluator_version=evaluator_version, grader_version=grader_version,
-                          before=registered_at(store, design.study_id))
+    before = registered_at(store, design.study_id)
     problems: list[str] = []
-    if found.blocking:
-        problems.append(f"A/A {', '.join(found.blocking)} has an interval excluding zero on these scenarios; "
-                        "fix setup or grading before an A/B")
-    aa = found.aa
+    if design.confirms is not None:  # a held-out confirmation borrows the confirmed integration's A/A
+        borrowed = borrowed_baseline(store, design, revision=design.parent_revision, grader_version=grader_version,
+                                     evaluator_version=evaluator_version, before=before)
+        problems += borrowed.problems
+        aa = borrowed.aa
+        base["confirms"] = design.confirms
+        if aa is None:
+            return PowerCheck(**base, problems=tuple(problems))
+    else:
+        found = find_baseline(store, revision=design.parent_revision, check=design.primary.check, scenarios=keys,
+                              evaluator_version=evaluator_version, grader_version=grader_version, before=before)
+        if found.blocking:
+            problems.append(f"A/A {', '.join(found.blocking)} has an interval excluding zero on these scenarios; "
+                            "fix setup or grading before an A/B")
+        aa = found.aa
     if aa is None:
         # The effect scale the study must resolve: min_effect, or harm_margin + min_effect for a no-harm check.
         scale = design.min_effect + (design.harm_margin or 0.0) if design.no_harm else design.min_effect

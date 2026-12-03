@@ -3,7 +3,7 @@
 Works only from run records, check results, index entries and the store. Makes
 no model calls. Everything it decides is appended to the findings log, tagged
 by ``kind``: census_registered, census, design_registered, verdict,
-verdict_recheck, setup_rerun, promotion and heldout_exposure (``evaluator_registered`` comes from
+verdict_recheck, setup_rerun, promotion, promotion_confirmed and heldout_exposure (``evaluator_registered`` comes from
 ``improveloop.grading.grade_runs``).
 """
 
@@ -17,7 +17,9 @@ from .heldout import evidence_class, exposures, is_exposed, log_exposure
 from .power import (PowerCheck, PowerReport, Variance, check_power, detectable_effect, explicit_variance, pairs_needed,
                     power_report, required_pairs, run_costs, sizing_sd, smallest_detectable, variance_of)
 from .reruns import SETUP_RERUN, SetupRerun, is_setup_fault, pair_is_setup_fault, setup_reruns
-from .promotion import PromotionRecord, PromotionRefused, promote, promotions
+from .confirmation import borrowed_baseline, confirmation_problems
+from .promotion import (PromotionConfirmation, PromotionRecord, PromotionRefused, confirm_promotion, confirmed_promotions,
+                        promote, promotions)
 from .summary import SampleSummary, summarize_runs, summarize_study
 from .verdict import (DECISIONS, GuardrailResult, Recheck, Verdict, bootstrap_ci, compute_verdict, decide, logged_verdicts,
                       official_verdicts, open_rerun, paired_outcomes, rechecks, rerun_candidates, verdict)
@@ -33,5 +35,6 @@ __all__ = [
     "GuardrailResult", "PrimaryMetric", "guardrail_problems", "PromotionRecord", "PromotionRefused", "SampleSummary", "Stage",
     "StaleEvidence", "StudyDesign", "Verdict", "bootstrap_ci", "decide", "evidence_class", "exposures",
     "is_exposed", "label_cause", "load_design", "log_exposure", "logged_verdicts", "plan", "promote",
-    "promotions", "register", "register_census", "run_census", "summarize_runs", "summarize_study", "verdict",
+    "promotions", "register", "PromotionConfirmation", "borrowed_baseline", "confirm_promotion",
+    "confirmation_problems", "confirmed_promotions", "register_census", "run_census", "summarize_runs", "summarize_study", "verdict",
 ]

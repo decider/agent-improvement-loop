@@ -47,7 +47,7 @@ min_effect: 0.15                     # required: the smallest gain worth having 
 |---|---|---|
 | `aa` | Control against control. The calibration gate: proves setup and grading are deterministic and measures the per-pair spread that sizes later A/Bs. Run it first. | No `lever`, empty `delta`. |
 | `ab` | Control against control plus one change. | One `lever`, a non-empty `delta` and `min_effect` > 0. Refused before spend without a matching A/A or with too few planned pairs (Power, below). |
-| `integration` | A no-harm check of promoted A/B winners, together, on the current revision over the original scenarios, before promotion (below). | `levers` (one or more), the union delta of the studies in `integrates`, `harm_margin` > 0 and `min_effect` >= 0; `scenarios` must equal `parent_scenarios`. Needs a matching A/A and the power check. |
+| `integration` | A no-harm check of promoted A/B winners, together, on the current revision over the original scenarios, before promotion (below). | `levers` (one or more), the union delta of the studies in `integrates`, `harm_margin` > 0 and `min_effect` >= 0; `scenarios` must equal `parent_scenarios`. Needs a matching A/A and the power check. With `confirms`, a held-out confirmation that borrows its A/A (below). |
 | `pilot` | A cheap first look at a change: estimates its spread and gives an early signal. | As `ab`, but `min_effect` is optional and no A/A or power check is needed. The verdict is capped at `preliminary`: a pilot never promotes or rejects. Indexed as `ab`. |
 
 **The matching A/A.** An A/B or integration study is backed by an A/A whose official verdict was
@@ -128,6 +128,42 @@ min_effect: 0.03    # the diluted gain expected across the cohort; sizes the stu
 - Promotion (`improveloop.study.promote`) still needs an integration verdict that decided `promote`; its
   record names the A/B studies the integration bundled.
 
+### Held-out confirmation
+
+Since 2026-12-03. After an integration promotes, run its frozen candidate once on reserved held-out
+scenarios: an integration design with `confirms` naming that integration.
+
+```yaml
+kind: integration
+confirms: orders-int-1          # the integration whose official verdict decided promote
+integrates: [orders-ab-prompt, orders-ab-lookup]   # same as orders-int-1
+levers: [instructions.agent, tools.lookup]         # same as orders-int-1
+delta: {prompts.agent: agent_v2.md, tools.lookup: v2}  # same delta and base_config as orders-int-1
+scenarios: [{id: held-07, version: 1}, {id: held-11, version: 1}]  # held-out, never read or run
+parent_scenarios: [{id: held-07, version: 1}, {id: held-11, version: 1}]  # equal to scenarios
+harm_margin: 0.05   # its own margin
+min_effect: 0.0     # its own expected gain; sizes the study only
+```
+
+- **The A/A is borrowed.** An A/A calibrates the harness (setup, grading, run-to-run spread), and the
+  held-out cases share that harness. An A/A on the held-out cases would be their first exposure and turn
+  the confirmation into development evidence. So the gate and the power spread come from the A/A named in
+  the confirmed verdict's `power_baseline`. A missing A/A, or any A/A on the integration's scenarios whose
+  interval excludes zero, makes it `inconclusive`.
+- **Refused before spend, and inconclusive at verdict time:** a scenario not split `heldout`; a held-out
+  scenario already read or run (its first exposure must be this study's run); `integrates`, `levers`,
+  `delta`, `base_config` or primary check different from the confirmed integration's design; a confirmed
+  study that is not an integration with an official `promote` verdict on the same revision and grader version.
+- **The rule** is `no-harm-v1` with the confirmation's own `harm_margin` and `min_effect`; the power check
+  sizes it from the borrowed spread. The verdict records `confirms` and the borrowed A/A in `power_baseline`.
+- **Held-out evidence.** Planning logs one run exposure per scenario, once; planning again logs nothing new.
+  The verdict's `evidence_class` is `heldout` when every run was its scenario's first exposure. A setup
+  rerun's pairs are a second exposure, so they make it `development`.
+- **Promotion.** `promote` may also cite the confirmation verdict (recorded as `heldout_confirmation`); it
+  must confirm the cited integration, decide `promote` and be held-out evidence. It stays optional. A
+  confirmation that comes after promotion is appended with `confirm_promotion` (finding
+  `promotion_confirmed`); promotion records are write-once.
+
 ## Power
 
 Every `ab` and `integration` comparison is power-checked before any spend; no flag turns it off. The steps
@@ -152,6 +188,8 @@ below size an A/B; an integration is sized at the end of the list.
 7. An integration needs the pairs for the interval's lower bound to clear `-harm_margin` with power 0.80
    when the true effect is `min_effect` (`d`, 0 or more), with the same spread `s` taken at `d`:
    `n = ((1.96 + 0.84) * s / (harm_margin + d))^2`. Steps 5 and 6 apply as for an A/B.
+8. A held-out confirmation is sized as an integration, with the spread of the A/A it borrows from the
+   integration it confirms.
 
 Plan with `improveloop power --study AA --min-effect 0.1 0.15 0.2`, or give explicit numbers
 (`--pass-rate`, `--discordance` or `--sd`). Add `--harm-margin 0.05 0.1` to size an integration; `--min-effect`
@@ -242,6 +280,7 @@ Required means the design is refused without it.
 | `min_effect` | for `ab` | The smallest gain worth having, above 0. Promote needs the mean to reach it; an interval wholly below it is `reject`. It sizes the study (Power, below). For an `integration`: the diluted gain expected across the parent cohort, 0 or more; it sizes the study only. |
 | `harm_margin` | for `integration` only | The largest loss in the primary metric across the parent cohort we accept, above 0. Promote needs the interval's lower bound above `-harm_margin`. |
 | `integrates` | for `integration` only | The study ids of the promoted A/B studies whose deltas this bundles. |
+| `confirms` | no, `integration` only | The promoted integration this study confirms on unexposed held-out scenarios, borrowing its A/A (Held-out confirmation, above). |
 | `power` | no, default 0.80 | Chance of detecting `min_effect`. May only be raised. |
 | `guardrails` | yes | A list of `{metric, max_regression, higher_is_better}`. Must include `cost_per_pair` (run cost in USD; set `higher_is_better: false` to block cost rises). Other metrics are grader result names, such as `product:db_match` or an invariant's name. |
 | `sample_floor` | yes | Matched pairs needed for a decision; fewer gives `preliminary`. The power check can only raise it. See the [sample floors](../skills/design-study/references/sample-floors.md). |
@@ -278,3 +317,6 @@ refused before any run. Unknown scenario ids or versions are refused too.
   fewer planned known pairs than the power check needs.
 - An `integration` whose `integrates` names a study without an official `promote` A/B verdict on the same
   revision and grader version, or whose `delta` is not the union of theirs (conflicting keys included).
+- A held-out confirmation (`confirms`) with a scenario that is not split `heldout` or was already exposed, a
+  candidate that differs from the confirmed integration's, a confirmed study that is not a promoted
+  integration on this revision and grader version, or a borrowed A/A that is missing or blocking.

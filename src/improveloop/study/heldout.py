@@ -43,6 +43,18 @@ def is_exposed(store: Store, scenario: ScenarioRef) -> bool:
     return bool(exposures(store, scenario))
 
 
+def runs_logged(store: Store, scenario: ScenarioRef, run_ids: tuple[str, ...]) -> bool:
+    """Whether one logged run exposure of this scenario already holds every one of these run ids."""
+    wanted = set(run_ids)
+    return bool(wanted) and any(f["action"] == "run" and wanted <= set(f["run_ids"]) for f in exposures(store, scenario))
+
+
+def first_run_by(store: Store, scenario: ScenarioRef, run_ids: set[str]) -> bool:
+    """Whether the scenario's first exposure was a run of only these run ids (or it has none yet)."""
+    rows = exposures(store, scenario)
+    return not rows or (rows[0]["action"] == "run" and bool(rows[0]["run_ids"]) and set(rows[0]["run_ids"]) <= run_ids)
+
+
 def evidence_class(store: Store, scenario: ScenarioRef, run_id: str) -> Literal["heldout", "development"]:
     """Held-out only if this run was part of the scenario's first exposure, a run."""
     if scenario.split != "heldout":
