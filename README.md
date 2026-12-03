@@ -14,6 +14,8 @@ On a support desk of six agents (triage plus five specialists) running τ²-benc
 | Write tools state the rules they do not check | +0.140 in an earlier round; +0.052 on fresh seeds, interval includes zero | dropped: the earlier gain was noise |
 | Search tools state how prices add up | wrong prices fell, but reward fell by 0.200 | dropped: harmful |
 
+**Held-out check.** On 11 tasks the loop had never run, the kept fix did no measurable harm: +0.062, interval −0.042 to +0.156, which rules out a loss larger than 0.10. The gain itself is not proven there, since the interval includes zero. On held-out task 2, a compensation request, the pass rate went from 1/9 to 9/9.
+
 Every number comes from a pre-registered, power-checked comparison of two arms on the same tasks and seeds. Write-up: `docs/cycles.md`. Census of the new desk's errors: `examples/airline_desk/cycle-1/census/`.
 
 ## Try it

@@ -15,8 +15,16 @@ Desk agents `openai/gpt-4.1-mini`, customer `openai/gpt-4.1-2025-04-14` (pinned)
 | A/A gate | `c1-aa-parent` | 24 tasks, 96 pairs, two identical arms | `no_effect`, −0.011 (−0.121, +0.099): gate passes | 5.23 |
 | Integration | `c1-integration` | Experiment 3 on all 24 tasks: a no-harm check (margin 0.10) | `promote`, +0.122 (+0.036, +0.209) | 7.66 |
 | Integrate | promotion record | `prompts/refunds.md` rewritten; desk revision `090b5143` → `bb6ee8e9` | kept | 0 |
+| Held-out check | `c1-heldout` | The frozen candidate on 11 held-out tasks never run before; calibration borrowed from `c1-aa-parent` | `promote` (no harm), +0.062 (−0.042, +0.156) | 6.07 |
 
-Cycle 1 cost 26.57 USD with no unknown costs; the whole project so far cost 69.54 USD.
+Cycle 1 cost 32.64 USD with no unknown costs, including the held-out check; the whole project so far cost 75.61 USD.
+
+## Held-out check
+
+- **Result.** No loss larger than 0.10 on unseen tasks; the gain is not proven there (the interval includes zero). Pass rate 44/99 → 49/96, with 15 pairs recovered and 9 regressed.
+- **The mechanism replicates.** Tasks 2 and 27 are compensation requests that should get no certificate: 1/9 → 9/9 and 5/9 → 7/9.
+- **Not explained.** Tasks 22 and 24, booking changes the Refunds agent never handles, fell from 2/9 to 0/9 each. Probably noise, but nobody has read those runs.
+- **How.** Run from branch `frozen-c1`, whose desk files match the promoted revision. Each held-out task's first exposure is this study, so the verdict's evidence class is `heldout`. The confirmation is appended to the promotion record.
 
 ## What the loop caught
 
@@ -32,7 +40,6 @@ Cycle 1 cost 26.57 USD with no unknown costs; the whole project so far cost 69.5
 
 ## Limits
 
-- No held-out confirmation. All 24 tasks are dev tasks.
 - No task in the cohort expects an allowed certificate, so "allowed compensation is still paid" is untested.
 - One cycle shows the loop end to end; it does not show that repeated cycles keep improving the desk.
 

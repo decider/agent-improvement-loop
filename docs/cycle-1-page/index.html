@@ -75,7 +75,7 @@ ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70
     <div class="stat"><div class="v">43% <span class="arrow">→</span> 56%</div><div class="l">Pass rate on all 24 tasks (62/143 → 79/140 runs)</div></div>
     <div class="stat"><div class="v">+0.122</div><div class="l">Mean paired reward, 95% interval +0.036 to +0.209</div></div>
     <div class="stat"><div class="v">1 of 3</div><div class="l">Fixes kept; the other two were dropped on evidence</div></div>
-    <div class="stat"><div class="v">$26.57</div><div class="l">Model spend for the cycle, no unknown costs</div></div>
+    <div class="stat"><div class="v">$32.64</div><div class="l">Model spend for the cycle and its held-out check, no unknown costs</div></div>
   </section>
 
   <section>
@@ -86,6 +86,7 @@ ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70
       <li><b>A/A gate</b>Two identical arms on 24 tasks: the harness is trustworthy</li>
       <li><b>Integration</b>The winner on all 24 tasks: no harm, and a gain</li>
       <li><b>Integrate</b>Refunds prompt written into the desk</li>
+      <li><b>Held-out check</b>The same fix on 11 tasks never run before</li>
     </ol>
   </section>
 
@@ -121,6 +122,7 @@ ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70
     <ul class="notes">
       <li><b>A gain that was noise.</b> Round 2 measured the tool-contract fix at +0.140. On fresh seeds it was +0.052 with zero inside the interval, so it was not integrated.</li>
       <li><b>A fix that hit its target and hurt the desk.</b> The pricing contract cut wrong amounts from 9 to 4 of 32 runs, but forbidden basic-economy changes rose and reward fell by 0.20.</li>
+      <li><b>A check on tasks it had never seen.</b> On 11 held-out tasks the fix did no harm (interval −0.042 to +0.156), though the gain is not proven there. Held-out task 2, a compensation request, went from 1/9 to 9/9.</li>
       <li><b>A crash that was not behaviour.</b> The provider account ran out of credits mid-integration. 46 pairs crashed in both arms before grading. They were rerun under a recorded reason, and the new verdict names the one it replaced.</li>
     </ul>
   </section>
@@ -133,7 +135,7 @@ ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70
         <tbody></tbody>
       </table>
     </div>
-    <p class="muted">Store <code>runs/round-2</code>; designs in <code>examples/airline_desk/cycle-1/</code>; write-up in <code>docs/cycles.md</code>. Limits: no held-out confirmation, and no task in the cohort expects an allowed certificate. Cycle 2 did not run.</p>
+    <p class="muted">Store <code>runs/round-2</code>; designs in <code>examples/airline_desk/cycle-1/</code>; write-up in <code>docs/cycles.md</code>. Limits: the held-out check rules out harm but does not prove the gain on unseen tasks, and no task expects an allowed certificate. Cycle 2 did not run.</p>
   </section>
 </div>
 
@@ -144,6 +146,7 @@ const studies = [
   { id: "Experiment 3", sub: "Refunds prompt · tasks 5 and 38", tasks: 2, n: 58, rec: 40, reg: 1, mean: 0.672, lo: 0.534, hi: 0.793, bar: 0.25, barLabel: "min_effect 0.25", decision: "promote", kind: "kept", usd: 3.11 },
   { id: "A/A gate", sub: "No change · 24 tasks", tasks: 24, n: 91, rec: 13, reg: 14, mean: -0.011, lo: -0.121, hi: 0.099, bar: null, decision: "gate passes", kind: "gate", usd: 5.23 },
   { id: "Integration", sub: "Experiment 3 · all 24 tasks", tasks: 24, n: 139, rec: 27, reg: 10, mean: 0.122, lo: 0.036, hi: 0.209, bar: -0.10, barLabel: "harm margin −0.10", decision: "promote", kind: "kept", usd: 7.66 },
+  { id: "Held-out check", sub: "Same fix · 11 unseen tasks", tasks: 11, n: 96, rec: 15, reg: 9, mean: 0.062, lo: -0.042, hi: 0.156, bar: -0.10, barLabel: "harm margin −0.10", decision: "no harm", kind: "kept", usd: 6.07 },
 ];
 const mix = [
   ["Cancel with no condition checked", 14, 20],
