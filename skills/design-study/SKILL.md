@@ -48,8 +48,8 @@ spend and refuses on any problem.
 7. **Sample floor and expansion.** See below. Declare the expansion rule and its
    ceiling now.
 8. **Held-out cases.** Reserved `heldout` scenarios run once per frozen
-   candidate, after the dev decision. Record each exposure in the held-out
-   ledger. A held-out case used to guide an edit becomes dev.
+   candidate, as a `confirms` integration that borrows the integration's A/A
+   (decide-and-integrate, section 4). A held-out case used to guide an edit becomes dev.
 9. **Graders.** Evaluator version (hash of grader code, thresholds, scenarios,
    judge models). Each judge model's family differs from every product agent's
    family; an unknown family is refused. A model judge has been checked against

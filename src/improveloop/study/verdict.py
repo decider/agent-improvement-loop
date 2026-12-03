@@ -27,6 +27,10 @@ proved the gain on its targets, so the integration only rules out harm across th
 the same inconclusive and preliminary tests (it still needs a matching A/A and the power check): reject
 when a guardrail fails or the whole interval lies below zero; promote when the interval's lower bound is
 above ``-harm_margin``; otherwise no_effect (a loss larger than ``harm_margin`` cannot be ruled out).
+
+A held-out confirmation (an integration with ``confirms``, since 2026-12-03, ``study.confirmation``) is
+decided by the same no-harm rule, but its A/A gate and power spread come from the A/A behind the integration
+it confirms, never from an A/A on its held-out scenarios. Its registration checks run again here.
 """
 
 from __future__ import annotations
@@ -45,6 +49,7 @@ from ..records import OutcomeState, RunRecord, canonical_sha256
 from ..store import Store
 from . import heldout
 from .baseline import AA_BLOCK, FINDING, INTERIM, RECHECK, find_baseline, grader_version_of, official_heads, registered_at
+from .confirmation import borrowed_baseline, confirmation_problems
 from .design import ARMS, COST_PER_PAIR, StudyDesign, load_design
 from .evidence import load_runs, now, numeric, one_revision, passed, pick_checks, run_cost, scenario_key
 from .integration import integration_problems
@@ -123,6 +128,9 @@ class Verdict(_Strict):
     # Added with setup reruns (2026-12-02); None unless the study has a recorded setup rerun.
     setup_rerun: str | None = None  # the latest setup rerun whose pairs this evidence includes
     supersedes_sha256: str | None = None  # the official verdict that rerun reopened, which this one supersedes
+    # Added with held-out confirmation (2026-12-03): the promoted integration this study confirms on held-out
+    # scenarios, whose A/A (``power_baseline``) it borrowed. None in every other verdict.
+    confirms: str | None = None
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -389,10 +397,27 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
     required: int | None = None
     power_problem: str | None = None
     baseline_id: str | None = None
-    if design.kind != "aa":
+    before = registered_at(store, study_id)
+    if design.confirms is not None:
+        # A held-out confirmation borrows the confirmed integration's A/A: gate and spread both come from it.
+        borrowed = borrowed_baseline(store, design, revision=revision, grader_version=grader_version,
+                                     evaluator_version=version, before=before)
+        problems += borrowed.problems
+        if borrowed.aa is None:
+            problems.append(NO_AA)
+        if borrowed.blocking:
+            problems.append("aa_blocks_scope")
+        if borrowed.aa is not None:
+            baseline_id = borrowed.aa["study_id"]
+            required = design_required_pairs(variance_of(borrowed.aa), design)
+            if required is None:
+                power_problem = "no min_effect declared; power cannot be checked"
+        problems += confirmation_problems(store, design, revision=revision, grader_version=grader_version,
+                                          evaluator_version=version, before=before)
+    elif design.kind != "aa":
         found = find_baseline(store, revision=revision, check=design.primary.check,
                               scenarios=[scenario_key(s) for s in design.scenarios], evaluator_version=version,
-                              grader_version=grader_version, before=registered_at(store, study_id))
+                              grader_version=grader_version, before=before)
         if not found.covering and design.kind in DECIDING_KINDS:
             problems.append(NO_AA)
         if found.blocking:
@@ -432,6 +457,7 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         harm_margin=design.harm_margin, integrates=design.integrates,
         setup_rerun=ev.reruns[-1].id if ev.reruns else None,
         supersedes_sha256=ev.reruns[-1].reopens_sha256 if ev.reruns else None,
+        confirms=design.confirms,
     )
 
 
