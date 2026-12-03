@@ -116,7 +116,7 @@ def test_check_levers_spans_every_named_lever():
 def test_integration_designs_stored_before_the_no_harm_rule_still_load_and_keep_their_hash(tmp_path):
     store = Store(tmp_path)
     legacy = design().model_dump(mode="json")
-    for later in ("power", "harm_margin", "integrates", "levers"):
+    for later in ("power", "harm_margin", "integrates", "levers", "confirms"):
         legacy.pop(later)
     legacy.update(study_id="old-int", kind="integration")  # one `lever`, no harm_margin, no integrates
     digest = canonical_sha256(legacy)
@@ -301,7 +301,7 @@ def test_legacy_integration_designs_keep_the_ab_rule(tmp_path):
     store = Store(tmp_path)
     aa_first(store, design())  # logged before the legacy integration was registered
     legacy = design().model_dump(mode="json")
-    for later in ("power", "harm_margin", "integrates", "levers"):
+    for later in ("power", "harm_margin", "integrates", "levers", "confirms"):
         legacy.pop(later)
     legacy.update(study_id="old-int", kind="integration")
     digest = canonical_sha256(legacy)
