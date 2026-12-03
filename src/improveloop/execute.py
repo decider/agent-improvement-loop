@@ -92,7 +92,10 @@ class Worker:
         return self._outcome(job.id)
 
     def run_until_idle(self, *, poll_s: float = 0.05) -> list[Outcome]:
-        """Run jobs until none fits and no other worker holds one that could free budget."""
+        """Run jobs until none fits and no other worker holds one that could free budget.
+
+        A job held by a worker process that has died is marked unknown (``Queue.reconcile_lost``)
+        rather than waited on forever; it keeps its reservation and is never requeued."""
         outcomes: list[Outcome] = []
         while True:
             outcome = self.run_once()
@@ -100,6 +103,8 @@ class Worker:
                 outcomes.append(outcome)
             elif self.queue.active_count(campaign=self.campaign) == 0:
                 return outcomes
+            elif self.queue.reconcile_lost():
+                continue
             else:
                 time.sleep(poll_s)
 

@@ -190,6 +190,19 @@ def test_crashed_worker_process_is_reconciled_only_from_stored_evidence(env, tmp
     assert [e.run_id for e in store.index("st")] == ["r1"]  # appended once, by the crashed worker
 
 
+def test_run_workers_does_not_wait_on_a_dead_workers_job(env, tmp_path):
+    queue, store, src = env
+    job_id = put(queue, src, "r1")
+    tests_dir = str(Path(__file__).parent)
+    done = subprocess.run([sys.executable, "-c", CRASHING_WORKER, str(queue.path), str(store.root), tests_dir],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 17, done.stderr
+    put(queue, src, "r2")
+    outcomes = run_workers(queue, store, FakeProduct(), workers=2)  # returns instead of waiting on r1
+    assert [o.run_id for o in outcomes] == ["r2"]
+    assert queue.job(job_id).state == "unknown"
+
+
 def test_worker_returns_none_when_idle(env):
     queue, store, _ = env
     assert Worker(queue, store, FakeProduct()).run_once() is None
