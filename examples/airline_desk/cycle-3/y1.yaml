@@ -1,0 +1,144 @@
+# PAID: real models. Cycle 3, experiment y1 (examples/airline_desk/cycle-3/hypotheses.md): bags charged inside the
+#   free allowance or counted per flight (census cluster 1: 14 of 83 failures; 14 of 30 runs that write bags).
+# Lever tools.descriptions: a description for update_reservation_baggages. A tools.descriptions config replaces the
+#   whole mapping, so x3's get_reservation_details entry (tool_descriptions/desk.yaml) is copied unchanged.
+# Targets tasks 12, 17, 33. Backing A/A h2h-aa-final-2 (passed after reconfirming h2h-aa-final).
+# Sizing (improveloop power --study h2h-aa-final-2): min_effect 0.20 needs 78 known pairs; 3 tasks x 28 seeds = 84.
+# Per-run cap 0.08 (task 17 runs are long). Worst case 168 x 0.08 = 13.44 USD; expected about 6.2 USD.
+study_id: c3-y1-baggage-contract
+kind: ab
+hypothesis: Describing how update_reservation_baggages counts total and non-free bags (once per reservation, against
+  the policy allowance for the user's membership and current cabin, cabin change first) raises reward on tasks 12,
+  17 and 33.
+lever: tools.descriptions
+delta:
+  tools.descriptions:
+    get_reservation_details:
+      description: 'Get the details of a reservation: user, trip, cabin, flights with their dates, passengers, payment
+        history, baggage, insurance and created_at. created_at is the date and time the reservation was booked,
+        on the same clock as the current time in the policy (2024-05-15 15:00:00 EST). A reservation was booked
+        within the last 24 hours only if its created_at is 2024-05-14T15:00:00 or later; any earlier created_at,
+        including an earlier time on 2024-05-14, is more than 24 hours ago. Tell how long ago a reservation was
+        booked from created_at, never from what the customer says.'
+    update_reservation_baggages:
+      description: Set the checked bags on a reservation after the customer adds bags; bags can be added, never
+        removed. Count once for the whole reservation, not per flight. Each non-free bag costs 50 dollars, charged
+        to payment_id. If the same request also changes the cabin, change the cabin first, because the free allowance
+        depends on the cabin.
+      parameters:
+        total_baggages: 'All checked bags on the reservation after this update: the bags it already has plus the
+          ones added, counted once for the whole trip, not per flight.'
+        nonfree_baggages: How many of total_baggages exceed the free allowance. The allowance is the policy's checked
+          bag allowance for the booking user's membership (from get_user_details) and the reservation's cabin at
+          the time of this call, for each passenger on the reservation. Bags within the allowance are free.
+base_config: {}
+primary:
+  check: product:reward
+disproved_if: The paired reward interval includes zero, or the mean is below min_effect, or wrong baggage counts
+  on target runs are not at least halved against control.
+min_effect: 0.2
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+scenarios:
+- id: tau2-airline/12
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/33
+  version: 1
+seeds:
+- 4101
+- 4102
+- 4103
+- 4104
+- 4105
+- 4106
+- 4107
+- 4108
+- 4109
+- 4110
+- 4111
+- 4112
+- 4113
+- 4114
+- 4115
+- 4116
+- 4117
+- 4118
+- 4119
+- 4120
+- 4121
+- 4122
+- 4123
+- 4124
+- 4125
+- 4126
+- 4127
+- 4128
+parent_revision: CURRENT
+parent_scenarios:
+- id: tau2-airline/0
+  version: 1
+- id: tau2-airline/1
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/8
+  version: 1
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/10
+  version: 1
+- id: tau2-airline/12
+  version: 1
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/31
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/34
+  version: 1
+- id: tau2-airline/36
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/38
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/47
+  version: 1
+- id: tau2-airline/48
+  version: 1
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.08
+  timeout_s: 900

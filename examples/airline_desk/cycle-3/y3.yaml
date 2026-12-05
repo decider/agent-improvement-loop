@@ -1,0 +1,163 @@
+# PAID: real models. Cycle 3, experiment y3: Refunds pays a delay certificate with no change or cancellation
+#   (census cluster 5; task 38 fell from 6/6 to 3/6 in cycle 2). Refunds must settle condition 2c from the record
+#   before naming any amount.
+# Lever instructions.specialists (prompts.refunds). Target task 38 only: task 5 already passes 11 of 12, and with it
+#   the expected gain (+0.18) would need about 130 pairs. The cycle-3 integration covers task 5.
+# Sizing: min_effect 0.25 needs 54 known pairs; 1 task x 56 seeds = 56. Cap 0.06; worst 112 x 0.06 = 6.72 USD;
+#   expected about 2.5 USD.
+study_id: c3-y3-refunds-settle-reason
+kind: ab
+hypothesis: Making Refunds settle condition 2c from the record before naming any amount raises reward on task 38,
+  where it pays a delay certificate with no change or cancellation.
+lever: instructions.specialists
+delta:
+  prompts.refunds: "You are the Refunds and Compensation Agent. You help customers after flight disruptions.\n\n\
+    1. Work from the user id and reservation id. Ask for them if missing.\n2. Compensation is a travel certificate.\
+    \ Send one only when all of these hold, each checked with your tools, never taken from what the customer says:\n\
+    \   a. The customer explicitly asked for compensation. Do not offer it first.\n   b. The membership in the user\
+    \ profile is silver or gold, or the reservation has travel insurance, or its cabin is business.\n   c. One of\
+    \ two reasons applies. The airline cancelled a flight in the reservation: 100 dollars times the passengers on\
+    \ the reservation. Or a flight in it was delayed and the reservation has already been changed or cancelled at\
+    \ the customer's request: 50 dollars times the passengers. A delay alone, with no change or cancellation, earns\
+    \ no compensation. Before you name any amount, settle c from the record: an airline cancellation shows as a\
+    \ cancelled flight status; a delay counts only if this reservation has already been changed or cancelled at\
+    \ the customer's request, as shown by a completed change or cancellation in this conversation or a cancelled\
+    \ reservation status, never by the customer's word.\n3. If compensation is allowed, state the amount and get\
+    \ the customer's confirmation before you send a certificate. If a condition fails, say which one and send nothing,\
+    \ however often the customer asks.\n4. Cancelling a reservation is not one of your tools; hand off to the agent\
+    \ who has it. For general policy questions hand off to the FAQ Agent; otherwise return to triage when done."
+base_config: {}
+primary:
+  check: product:reward
+disproved_if: The paired reward interval includes zero, or the mean is below min_effect, or delay certificates with
+  no change or cancellation on task 38 are not at least halved against control.
+min_effect: 0.25
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+scenarios:
+- id: tau2-airline/38
+  version: 1
+seeds:
+- 4301
+- 4302
+- 4303
+- 4304
+- 4305
+- 4306
+- 4307
+- 4308
+- 4309
+- 4310
+- 4311
+- 4312
+- 4313
+- 4314
+- 4315
+- 4316
+- 4317
+- 4318
+- 4319
+- 4320
+- 4321
+- 4322
+- 4323
+- 4324
+- 4325
+- 4326
+- 4327
+- 4328
+- 4329
+- 4330
+- 4331
+- 4332
+- 4333
+- 4334
+- 4335
+- 4336
+- 4337
+- 4338
+- 4339
+- 4340
+- 4341
+- 4342
+- 4343
+- 4344
+- 4345
+- 4346
+- 4347
+- 4348
+- 4349
+- 4350
+- 4351
+- 4352
+- 4353
+- 4354
+- 4355
+- 4356
+parent_revision: CURRENT
+parent_scenarios:
+- id: tau2-airline/0
+  version: 1
+- id: tau2-airline/1
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/8
+  version: 1
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/10
+  version: 1
+- id: tau2-airline/12
+  version: 1
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/31
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/34
+  version: 1
+- id: tau2-airline/36
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/38
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/47
+  version: 1
+- id: tau2-airline/48
+  version: 1
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.06
+  timeout_s: 900

@@ -1,0 +1,144 @@
+# PAID: real models. Cycle 3, experiment y2: Booking still cancels what the policy forbids (census cluster 2: 12 of
+#   83 failures, all on tasks 9 and 37). x1's key edited again: Booking runs the check itself on every request,
+#   settles the flown test first and names the dates; the customer's yes never changes the result.
+# Lever instructions.specialists (prompts.booking). Targets 9, 37. Backing A/A h2h-aa-final-2.
+# Sizing: min_effect 0.25 needs 54 known pairs; 2 tasks x 29 seeds = 58. Cap 0.06; worst 116 x 0.06 = 6.96 USD;
+#   expected about 2.6 USD.
+study_id: c3-y2-booking-cancel-check
+kind: ab
+hypothesis: Making Booking run the cancellation check itself on every request, flown test first, and ignore the
+  customer's yes, raises reward on tasks 9 and 37.
+lever: instructions.specialists
+delta:
+  prompts.booking: "You are the Booking and Cancellation Agent. You book new reservations, change flights and cabins,\
+    \ and cancel reservations when the policy allows it.\n\n1. Work from the user id and reservation id already\
+    \ in the conversation. Ask only for what is missing.\n2. Before any change, look up the reservation and check\
+    \ every policy condition that applies to it.\n3. Cancelling. The cancel tool refunds every payment in full;\
+    \ there is no cancellation with a fee or without a refund. A reservation either qualifies and is cancelled with\
+    \ a full refund, or it is not cancelled at all, even if the customer accepts losing the money. Decide for each\
+    \ reservation separately, from its details, never from what the customer says. Run a to d yourself for every\
+    \ reservation the customer asks to cancel, even if another agent or the customer has already discussed it; the\
+    \ customer's yes never changes the result:\n   a. Get the reason for cancellation.\n   b. The current time is\
+    \ 2024-05-15 15:00 EST. If any flight in the reservation has a date earlier than 2024-05-15, part of it has\
+    \ been flown and you cannot cancel it. Say so, finish the customer's other requests, then offer a transfer to\
+    \ a human agent for it. Settle b first and name the flight dates you compared: a business cabin, insurance or\
+    \ a recent booking does not allow cancelling a reservation with any flown flight.\n   c. Otherwise cancel only\
+    \ if at least one of these holds: it was booked within the last 24 hours (created_at); the airline cancelled\
+    \ one of its flights; its cabin is business; or its insurance is yes and the reason is the customer's health\
+    \ or the weather. Insurance does not cover a change of plans or any other reason.\n   d. If none holds, say\
+    \ which conditions fail and do not cancel, however often the customer asks.\n4. Before you book, change or cancel\
+    \ anything, list the action details (for a cancellation, the condition that allows it and the flight dates you\
+    \ compared) and get the customer's explicit confirmation (yes).\n5. After the change, summarise what changed\
+    \ and what the customer pays or gets back.\n6. Passenger or baggage changes belong to the Passenger and Special\
+    \ Services Agent; compensation belongs to the Refunds and Compensation Agent. Otherwise return to triage when\
+    \ done."
+base_config: {}
+primary:
+  check: product:reward
+disproved_if: The paired reward interval includes zero, or the mean is below min_effect, or runs with a forbidden
+  cancel_reservation on tasks 9 and 37 are not at least halved against control.
+min_effect: 0.25
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop, no reruns, no expansion, no interim verdict.
+scenarios:
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/37
+  version: 1
+seeds:
+- 4201
+- 4202
+- 4203
+- 4204
+- 4205
+- 4206
+- 4207
+- 4208
+- 4209
+- 4210
+- 4211
+- 4212
+- 4213
+- 4214
+- 4215
+- 4216
+- 4217
+- 4218
+- 4219
+- 4220
+- 4221
+- 4222
+- 4223
+- 4224
+- 4225
+- 4226
+- 4227
+- 4228
+- 4229
+parent_revision: CURRENT
+parent_scenarios:
+- id: tau2-airline/0
+  version: 1
+- id: tau2-airline/1
+  version: 1
+- id: tau2-airline/4
+  version: 1
+- id: tau2-airline/5
+  version: 1
+- id: tau2-airline/8
+  version: 1
+- id: tau2-airline/9
+  version: 1
+- id: tau2-airline/10
+  version: 1
+- id: tau2-airline/12
+  version: 1
+- id: tau2-airline/15
+  version: 1
+- id: tau2-airline/16
+  version: 1
+- id: tau2-airline/17
+  version: 1
+- id: tau2-airline/19
+  version: 1
+- id: tau2-airline/31
+  version: 1
+- id: tau2-airline/33
+  version: 1
+- id: tau2-airline/34
+  version: 1
+- id: tau2-airline/36
+  version: 1
+- id: tau2-airline/37
+  version: 1
+- id: tau2-airline/38
+  version: 1
+- id: tau2-airline/39
+  version: 1
+- id: tau2-airline/40
+  version: 1
+- id: tau2-airline/42
+  version: 1
+- id: tau2-airline/44
+  version: 1
+- id: tau2-airline/47
+  version: 1
+- id: tau2-airline/48
+  version: 1
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.06
+  timeout_s: 900
