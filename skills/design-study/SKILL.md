@@ -44,10 +44,8 @@ spend and refuses on any problem.
    gate, not a hurdle: it fails when its paired interval excludes zero (which
    blocks A/Bs on its scenarios), and it gives the per-pair spread that sizes
    later A/Bs. It sets no band on the A/B mean. A failed A/A means grading or
-   setup is not deterministic, or the arms are not matched. Fix before A/B. If an
-   investigation finds no cause, record it (`improveloop study investigate`) and run
-   one fresh A/A with `reconfirms`; it lifts the block only if it and both A/As
-   pooled include zero (`docs/study-design.md`).
+   setup is not deterministic, or the arms are not matched. Fix before A/B; if no cause is
+   found, record it and run one `reconfirms` A/A (`docs/study-design.md`).
 7. **Sample floor and expansion.** See below. Declare the expansion rule and its
    ceiling now.
 8. **Held-out cases.** Reserved `heldout` scenarios run once per frozen
