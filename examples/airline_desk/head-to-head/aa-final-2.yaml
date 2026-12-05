@@ -1,0 +1,140 @@
+# PAID: real models. Confirming A/A for h2h-aa-final, which failed (+0.108, interval +0.031 to +0.200; 8 of 9
+# discordant pairs one way) with no harness cause found (aa_investigation finding, 2026-12-05).
+# Owner decision 2026-12-05: one fresh A/A; it lifts the block only if its own interval and the pooled interval of
+# both A/As include zero.
+# 24 tasks x 4 fresh seeds (3201-3204) = 96 pairs, 192 runs. Per-run cap 0.08 (h2h-aa-final lost 7 pairs at 0.06).
+# Worst case 192 x 0.08 = 15.36 USD; expected about 6 USD. Campaign h2h-aa2 (16 USD). Ceiling 140 USD; 101.39 spent.
+study_id: h2h-aa-final-2
+kind: aa
+hypothesis: A fresh A/A on the final desk (desk@e6fbdfb0) shows no difference between identical arms, alone and
+  pooled with h2h-aa-final, so its failure was a false alarm.
+lever: null
+delta: {}
+base_config: {}
+primary:
+  check: product:reward
+disproved_if: The paired reward interval excludes zero.
+guardrails:
+- metric: cost_per_pair
+  max_regression: 0.01
+  higher_is_better: false
+- metric: product:db_match
+  max_regression: 0.0
+sample_floor: 30
+stop_rule: Every planned pair has run once; no early stop and no reruns.
+seeds:
+- 3201
+- 3202
+- 3203
+- 3204
+parent_revision: CURRENT
+scenarios:
+- &id001
+  id: tau2-airline/0
+  version: 1
+- &id002
+  id: tau2-airline/1
+  version: 1
+- &id003
+  id: tau2-airline/4
+  version: 1
+- &id004
+  id: tau2-airline/5
+  version: 1
+- &id005
+  id: tau2-airline/8
+  version: 1
+- &id006
+  id: tau2-airline/9
+  version: 1
+- &id007
+  id: tau2-airline/10
+  version: 1
+- &id008
+  id: tau2-airline/12
+  version: 1
+- &id009
+  id: tau2-airline/15
+  version: 1
+- &id010
+  id: tau2-airline/16
+  version: 1
+- &id011
+  id: tau2-airline/17
+  version: 1
+- &id012
+  id: tau2-airline/19
+  version: 1
+- &id013
+  id: tau2-airline/31
+  version: 1
+- &id014
+  id: tau2-airline/33
+  version: 1
+- &id015
+  id: tau2-airline/34
+  version: 1
+- &id016
+  id: tau2-airline/36
+  version: 1
+- &id017
+  id: tau2-airline/37
+  version: 1
+- &id018
+  id: tau2-airline/38
+  version: 1
+- &id019
+  id: tau2-airline/39
+  version: 1
+- &id020
+  id: tau2-airline/40
+  version: 1
+- &id021
+  id: tau2-airline/42
+  version: 1
+- &id022
+  id: tau2-airline/44
+  version: 1
+- &id023
+  id: tau2-airline/47
+  version: 1
+- &id024
+  id: tau2-airline/48
+  version: 1
+parent_scenarios:
+- *id001
+- *id002
+- *id003
+- *id004
+- *id005
+- *id006
+- *id007
+- *id008
+- *id009
+- *id010
+- *id011
+- *id012
+- *id013
+- *id014
+- *id015
+- *id016
+- *id017
+- *id018
+- *id019
+- *id020
+- *id021
+- *id022
+- *id023
+- *id024
+routes:
+- role: agent
+  transport: api
+  model: openai/gpt-4.1-mini
+- role: user
+  transport: api
+  model: openai/gpt-4.1-2025-04-14
+limits:
+  max_steps: 100
+  max_cost_usd: 0.08
+  timeout_s: 900
+reconfirms: h2h-aa-final
