@@ -131,6 +131,9 @@ class Verdict(_Strict):
     # Added with held-out confirmation (2026-12-03): the promoted integration this study confirms on held-out
     # scenarios, whose A/A (``power_baseline``) it borrowed. None in every other verdict.
     confirms: str | None = None
+    # Added with retrospective integrations (2026-12-05): the promotion records whose combined change this
+    # study measured head to head. () in every other verdict. Such a verdict never backs a promotion.
+    retrospective: tuple[str, ...] = ()
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -457,7 +460,7 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         harm_margin=design.harm_margin, integrates=design.integrates,
         setup_rerun=ev.reruns[-1].id if ev.reruns else None,
         supersedes_sha256=ev.reruns[-1].reopens_sha256 if ev.reruns else None,
-        confirms=design.confirms,
+        confirms=design.confirms, retrospective=design.retrospective,
     )
 
 

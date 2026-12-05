@@ -126,7 +126,7 @@ def test_a_design_may_only_make_alpha_and_power_stricter():
 def test_designs_stored_before_the_power_field_keep_their_hash(tmp_path):
     d = support_design()
     data = d.model_dump(mode="json")
-    for later in ("power", "harm_margin", "integrates", "levers", "confirms"):  # fields added later, at their defaults
+    for later in ("power", "harm_margin", "integrates", "levers", "confirms", "retrospective"):  # fields added later, at their defaults
         data.pop(later)
     assert d.sha256() == canonical_sha256(data)
     assert support_design(power=0.9).sha256() != d.sha256()

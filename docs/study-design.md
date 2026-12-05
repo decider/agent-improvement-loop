@@ -47,7 +47,7 @@ min_effect: 0.15                     # required: the smallest gain worth having 
 |---|---|---|
 | `aa` | Control against control. The calibration gate: proves setup and grading are deterministic and measures the per-pair spread that sizes later A/Bs. Run it first. | No `lever`, empty `delta`. |
 | `ab` | Control against control plus one change. | One `lever`, a non-empty `delta` and `min_effect` > 0. Refused before spend without a matching A/A or with too few planned pairs (Power, below). |
-| `integration` | A no-harm check of promoted A/B winners, together, on the current revision over the original scenarios, before promotion (below). | `levers` (one or more), the union delta of the studies in `integrates`, `harm_margin` > 0 and `min_effect` >= 0; `scenarios` must equal `parent_scenarios`. Needs a matching A/A and the power check. With `confirms`, a held-out confirmation that borrows its A/A (below). |
+| `integration` | A no-harm check of promoted A/B winners, together, on the current revision over the original scenarios, before promotion (below). | `levers` (one or more), the union delta of the studies in `integrates`, `harm_margin` > 0 and `min_effect` >= 0; `scenarios` must equal `parent_scenarios`. Needs a matching A/A and the power check. With `confirms`, a held-out confirmation that borrows its A/A (below). With `retrospective`, a head-to-head measure of promotions already made (below). |
 | `pilot` | A cheap first look at a change: estimates its spread and gives an early signal. | As `ab`, but `min_effect` is optional and no A/A or power check is needed. The verdict is capped at `preliminary`: a pilot never promotes or rejects. Indexed as `ab`. |
 
 **The matching A/A.** An A/B or integration study is backed by an A/A whose official verdict was
@@ -163,6 +163,33 @@ min_effect: 0.0     # its own expected gain; sizes the study only
   must confirm the cited integration, decide `promote` and be held-out evidence. It stays optional. A
   confirmation that comes after promotion is appended with `confirm_promotion` (finding
   `promotion_confirmed`); promotion records are write-once.
+
+### Retrospective integration
+
+Since 2026-12-05. Each cycle's integration compares the product before and after that cycle. After several
+cycles, measure the whole chain in one paired comparison: an integration design with `retrospective`
+naming the promotion records, oldest first.
+
+```yaml
+kind: integration
+retrospective: [<sha256 of promotion 1>, <sha256 of promotion 2>]   # PromotionRecord.sha256(), oldest first
+levers: [instructions.agent, tools.lookup]
+base_config: {prompts.agent: agent_v1.md, tools.lookup: v1}   # every changed key, as before the first promotion
+delta: {prompts.agent: agent_v3.md, tools.lookup: v2}         # the latest promoted value of each key
+min_effect: 0.15    # the smallest combined gain worth confirming; sizes the study
+```
+
+- **Refused before spend:** a promotion record that is not in the findings log; promotions that do not
+  chain (each one's `candidate_revision` must be the next one's `product_revision`); a last promotion that
+  does not adopt the current revision; a `delta` that is not the union of the integrated A/B deltas, later
+  promotions winning; a `base_config` key left at its promoted value. `base_config` must set exactly the
+  delta's keys. The loop cannot rebuild an earlier revision's config, so the design says where the control's
+  values come from (a Git commit, for example).
+- **The rule** is the A/B rule (`aa-gate-v2`): it needs a matching A/A on the current revision and the
+  power check at `min_effect`, and promotes when the interval's lower bound is above zero and the mean
+  reaches `min_effect`. No `harm_margin`, `integrates` or `confirms`.
+- **It decides nothing in the product.** What it measures is already integrated, so `promote` refuses to
+  cite its verdict. The verdict records `retrospective`.
 
 ## Power
 
@@ -281,6 +308,7 @@ Required means the design is refused without it.
 | `harm_margin` | for `integration` only | The largest loss in the primary metric across the parent cohort we accept, above 0. Promote needs the interval's lower bound above `-harm_margin`. |
 | `integrates` | for `integration` only | The study ids of the promoted A/B studies whose deltas this bundles. |
 | `confirms` | no, `integration` only | The promoted integration this study confirms on unexposed held-out scenarios, borrowing its A/A (Held-out confirmation, above). |
+| `retrospective` | no, `integration` only | Promotion records, oldest first, whose combined change this study measures head to head; decided by the A/B rule, never cited by a promotion (Retrospective integration, above). |
 | `power` | no, default 0.80 | Chance of detecting `min_effect`. May only be raised. |
 | `guardrails` | yes | A list of `{metric, max_regression, higher_is_better}`. Must include `cost_per_pair` (run cost in USD; set `higher_is_better: false` to block cost rises). Other metrics are grader result names, such as `product:db_match` or an invariant's name. |
 | `sample_floor` | yes | Matched pairs needed for a decision; fewer gives `preliminary`. The power check can only raise it. See the [sample floors](../skills/design-study/references/sample-floors.md). |
@@ -320,3 +348,5 @@ refused before any run. Unknown scenario ids or versions are refused too.
 - A held-out confirmation (`confirms`) with a scenario that is not split `heldout` or was already exposed, a
   candidate that differs from the confirmed integration's, a confirmed study that is not a promoted
   integration on this revision and grader version, or a borrowed A/A that is missing or blocking.
+- A retrospective integration (`retrospective`) whose promotions are missing, do not chain or do not end at
+  the current revision, whose `delta` is not the latest promoted change, or whose control does not revert it.

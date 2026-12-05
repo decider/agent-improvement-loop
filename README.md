@@ -124,7 +124,7 @@ make test
 
 ## What the loop guarantees
 
-`docs/guarantees.md` lists 44 guarantees (unknown is never zero, a judge never grades its own model family, A/A before A/B, power checks, pre-registration, held-out tracking and so on), each with the code and the test that enforce it, or the skill that covers it when only a person can.
+`docs/guarantees.md` lists 45 guarantees (unknown is never zero, a judge never grades its own model family, A/A before A/B, power checks, pre-registration, held-out tracking and so on), each with the code and the test that enforce it, or the skill that covers it when only a person can.
 
 ## Credits
 

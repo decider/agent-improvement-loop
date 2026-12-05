@@ -28,7 +28,7 @@ LEGACY = "legacy"  # validation context for designs stored before min_effect was
 # Fields added after designs were first stored: left out of the hash while at their default,
 # so a design stored earlier keeps its registered hash.
 _LATER_FIELDS: dict[str, Any] = {"power": POWER, "harm_margin": None, "integrates": [], "levers": [],
-                                 "confirms": None}
+                                 "confirms": None, "retrospective": []}
 
 
 class _Strict(BaseModel):
@@ -85,6 +85,11 @@ class StudyDesign(_Strict):
                                         "studies whose deltas this bundles.")
     confirms: str | None = Field(default=None, description="integration only: the promoted integration study this "
                                  "one confirms on reserved held-out scenarios, borrowing its A/A (since 2026-12-03).")
+    retrospective: tuple[str, ...] = Field(default=(), description="integration only: promotion records (sha256), "
+                                           "oldest first, whose combined change this study measures head to head. "
+                                           "Control reverts every changed key (base_config), treatment is the current "
+                                           "product. Decided by the A/B rule; never cited by a promotion (since "
+                                           "2026-12-05).")
     power: float = Field(default=POWER, ge=POWER, lt=1, description="Chance of detecting min_effect. Only stricter.")
     guardrails: tuple[Guardrail, ...]
     sample_floor: int = Field(ge=1)
@@ -117,12 +122,24 @@ class StudyDesign(_Strict):
             raise ValueError("an A/B or pilot design names one `lever`; only an integration may name several")
         if len(set(self.levers)) != len(self.levers):
             raise ValueError("levers must be unique")
-        if self.kind != "integration" and (self.harm_margin is not None or self.integrates):
-            raise ValueError("harm_margin and integrates belong to integration designs only")
+        if self.kind != "integration" and (self.harm_margin is not None or self.integrates or self.retrospective):
+            raise ValueError("harm_margin, integrates and retrospective belong to integration designs only")
+        if self.retrospective:
+            if self.integrates or self.confirms is not None or self.harm_margin is not None:
+                raise ValueError("a retrospective integration names promotions, not integrates, confirms or "
+                                 "harm_margin; it is decided by the A/B rule")
+            if self.min_effect <= 0:
+                raise ValueError("a retrospective integration declares min_effect > 0, the smallest combined "
+                                 "gain worth confirming; it sizes the study")
+            if set(self.base_config) != set(self.delta):
+                raise ValueError("a retrospective integration's base_config sets exactly the delta's keys: the "
+                                 "control reverts every key the promotions changed")
+            if len(set(self.retrospective)) != len(self.retrospective):
+                raise ValueError("retrospective lists each promotion once")
         if self.kind == "ab" and not legacy and self.min_effect <= 0:
             raise ValueError("an A/B design declares min_effect > 0, the smallest gain worth finding; it sizes "
                              "the study (use kind: pilot for an underpowered first look)")
-        if self.kind == "integration" and not legacy:
+        if self.kind == "integration" and not legacy and not self.retrospective:
             if self.harm_margin is None:
                 raise ValueError("an integration design declares harm_margin > 0, the largest loss across the "
                                  "parent cohort it accepts")

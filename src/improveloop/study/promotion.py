@@ -83,7 +83,8 @@ def promote(
                                f"one a setup rerun put in its place); not found: {missing}")
     root = {scenario_key(s) for s in root_scenarios}
     passing = [logged[v] for v in verdicts if logged[v].kind == "integration" and logged[v].decision == "promote"
-               and logged[v].confirms is None and logged[v].product_revision == current_revision
+               and logged[v].confirms is None and not logged[v].retrospective
+               and logged[v].product_revision == current_revision
                and set(logged[v].scenarios) == root]
     if not passing or passing[-1].evaluator_version is None:
         raise PromotionRefused("needs a promote integration verdict on the current product revision "
@@ -139,7 +140,7 @@ def confirm_promotion(store: Store, *, promotion_sha256: str, verdict_sha256: st
         raise PromotionRefused(f"{verdict_sha256} is not the official verdict of a held-out confirmation")
     logged = logged_verdicts(store)
     cited = [logged[v] for v in record.verdicts if v in logged and logged[v].kind == "integration"
-             and logged[v].decision == "promote" and logged[v].confirms is None
+             and logged[v].decision == "promote" and logged[v].confirms is None and not logged[v].retrospective
              and logged[v].product_revision == record.product_revision]
     if not cited:
         raise PromotionRefused("the promotion cites no promote integration verdict to confirm")

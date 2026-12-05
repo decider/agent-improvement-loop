@@ -42,6 +42,9 @@ def integration_problems(store: Store, design: StudyDesign, *, revision: str | N
 
     Graders match as an A/A's do (``baseline.find_baseline``): the same grader version, or, in older
     stores without one, the same evaluator version."""
+    if design.kind == "integration" and design.retrospective:
+        from .retrospective import retrospective_problems  # promotion imports verdict; keep this module light
+        return retrospective_problems(store, design, revision=revision)
     if design.kind != "integration" or not design.integrates:
         return []
     official = official_heads(store)
