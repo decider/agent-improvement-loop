@@ -117,9 +117,16 @@ def find_baseline(store: Store, *, revision: str | None, check: str, scenarios: 
     mine = set(scenarios)
     covering: list[dict[str, Any]] = []
     blocking: list[str] = []
-    for _, f in sorted(official_heads(store, before=before, findings=findings).values(), key=lambda pf: pf[0]):
+    heads = sorted(official_heads(store, before=before, findings=findings).values(), key=lambda pf: pf[0])
+    # A failed A/A whose confirming A/A passed (``study.reconfirm``) no longer blocks or sizes.
+    lifted = {f["verdict"].get("reconfirms") for _, f in heads
+              if f["verdict"]["kind"] == "aa" and f["verdict"].get("reconfirms")
+              and f["verdict"]["decision"] == "no_effect"}
+    for _, f in heads:
         v = f["verdict"]
         if v["kind"] != "aa" or v["product_revision"] != revision or v["primary_check"] != check:
+            continue
+        if v["study_id"] in lifted:
             continue
         theirs_gv = v.get("grader_version") or registry.get(v["evaluator_version"])
         same = ((grader_version is not None and theirs_gv == grader_version)

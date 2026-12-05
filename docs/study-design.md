@@ -164,6 +164,22 @@ min_effect: 0.0     # its own expected gain; sizes the study only
   confirmation that comes after promotion is appended with `confirm_promotion` (finding
   `promotion_confirmed`); promotion records are write-once.
 
+### Confirming A/A after a failed one
+
+Since 2026-12-05. A failed A/A blocks every study on its scenarios and revision. Usually the harness is at
+fault; sometimes it is the false alarm the A/A's own alpha allows (about 1 in 20). To tell them apart:
+
+1. Investigate and record what was checked:
+   `improveloop study investigate AA_STUDY --by NAME --finding "..."` (finding `aa_investigation`). Refused
+   unless the study's official verdict is a failed A/A.
+2. Register one fresh A/A with `reconfirms: AA_STUDY`, on fresh seeds, the same revision and primary check,
+   over the failed A/A's scenarios or a superset. A failed A/A is reconfirmed at most once.
+3. It passes only if its own interval includes zero **and** the interval of both A/As' pairs pooled does.
+   A real asymmetry shows in the pooled pairs, so it keeps the block (`pooled_aa_interval_excludes_zero`).
+
+A passing confirmation lifts the failed A/A's block; the failed A/A stays in the log, no longer sizes
+studies, and both verdicts are reported. The verdict records `reconfirms`, `pooled_n` and the pooled interval.
+
 ### Retrospective integration
 
 Since 2026-12-05. Each cycle's integration compares the product before and after that cycle. After several
@@ -308,6 +324,7 @@ Required means the design is refused without it.
 | `harm_margin` | for `integration` only | The largest loss in the primary metric across the parent cohort we accept, above 0. Promote needs the interval's lower bound above `-harm_margin`. |
 | `integrates` | for `integration` only | The study ids of the promoted A/B studies whose deltas this bundles. |
 | `confirms` | no, `integration` only | The promoted integration this study confirms on unexposed held-out scenarios, borrowing its A/A (Held-out confirmation, above). |
+| `reconfirms` | no, `aa` only | The failed A/A this fresh A/A reconfirms after a recorded investigation; it passes only if its own and the pooled interval include zero (Confirming A/A, above). |
 | `retrospective` | no, `integration` only | Promotion records, oldest first, whose combined change this study measures head to head; decided by the A/B rule, never cited by a promotion (Retrospective integration, above). |
 | `power` | no, default 0.80 | Chance of detecting `min_effect`. May only be raised. |
 | `guardrails` | yes | A list of `{metric, max_regression, higher_is_better}`. Must include `cost_per_pair` (run cost in USD; set `higher_is_better: false` to block cost rises). Other metrics are grader result names, such as `product:db_match` or an invariant's name. |
@@ -348,5 +365,7 @@ refused before any run. Unknown scenario ids or versions are refused too.
 - A held-out confirmation (`confirms`) with a scenario that is not split `heldout` or was already exposed, a
   candidate that differs from the confirmed integration's, a confirmed study that is not a promoted
   integration on this revision and grader version, or a borrowed A/A that is missing or blocking.
+- A confirming A/A (`reconfirms`) whose target is not a failed A/A on this revision and primary check, that
+  does not cover its scenarios, has no recorded investigation before it, or is the second for the same A/A.
 - A retrospective integration (`retrospective`) whose promotions are missing, do not chain or do not end at
   the current revision, whose `delta` is not the latest promoted change, or whose control does not revert it.

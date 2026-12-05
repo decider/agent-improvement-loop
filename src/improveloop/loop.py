@@ -27,6 +27,7 @@ from .study.confirmation import confirmation_problems
 from .study.design import ARMS, load_design
 from .study.evidence import StaleEvidence, now, scenario_key
 from .study.integration import integration_problems
+from .study.reconfirm import reconfirm_problems
 from .study.power import PowerCheck, check_power
 from .study.reruns import RerunLink, RerunPair, SetupRerun, rerun_pairs, setup_reruns
 from .study.summary import SampleSummary
@@ -216,6 +217,8 @@ def run_study(project: Project, design: StudyDesign, *, root: str | Path, campai
         result.problems += integration_problems(
             store, design, revision=design.parent_revision, grader_version=grader_version(project.graders),
             evaluator_version=evaluator_version(project.graders, design.scenarios))
+        result.problems += reconfirm_problems(store, design, revision=design.parent_revision,
+                                              before=registered_at(store, design.study_id))
         result.problems += confirmation_problems(
             store, design, revision=design.parent_revision, grader_version=grader_version(project.graders),
             evaluator_version=evaluator_version(project.graders, design.scenarios),

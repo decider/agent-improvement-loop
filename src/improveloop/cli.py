@@ -83,6 +83,18 @@ def cmd_study_rerun(args: argparse.Namespace) -> int:
     return 1 if result.problems else 0
 
 
+def cmd_study_investigate(args: argparse.Namespace) -> int:
+    from .study.reconfirm import InvestigationRefused, record_investigation
+    try:
+        entry = record_investigation(Store(args.root), args.study, by=args.by, finding=args.finding)
+    except InvestigationRefused as exc:
+        print(f"Refused: {exc}")
+        return 1
+    print(f"Recorded an investigation of {entry['study_id']}. One fresh A/A with `reconfirms: {entry['study_id']}` "
+          "may now register.")
+    return 0
+
+
 def cmd_study_verdict(args: argparse.Namespace) -> int:
     store = Store(args.root)
     before = official_heads(store).get(args.study)
@@ -242,6 +254,13 @@ def parser() -> argparse.ArgumentParser:
     ver.add_argument("study")
     ver.add_argument("--root", default="runs")
     ver.set_defaults(fn=cmd_study_verdict)
+    inv = study.add_parser("investigate", help="record what was checked after a failed A/A, before one "
+                           "confirming A/A (reconfirms)")
+    inv.add_argument("study")
+    inv.add_argument("--root", default="runs")
+    inv.add_argument("--by", required=True)
+    inv.add_argument("--finding", required=True, help="what was checked and found")
+    inv.set_defaults(fn=cmd_study_investigate)
 
     pw = sub.add_parser("power", help="pairs needed, smallest detectable effect and cost, from an A/A or numbers")
     pw.add_argument("--study", help="an A/A (or pilot) study whose logged verdict gives the per-pair spread")

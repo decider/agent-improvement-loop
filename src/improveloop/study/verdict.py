@@ -48,6 +48,7 @@ from pydantic import BaseModel, ConfigDict
 from ..records import OutcomeState, RunRecord, canonical_sha256
 from ..store import Store
 from . import heldout
+from .reconfirm import POOLED_BLOCK, reconfirm_problems
 from .baseline import AA_BLOCK, FINDING, INTERIM, RECHECK, find_baseline, grader_version_of, official_heads, registered_at
 from .confirmation import borrowed_baseline, confirmation_problems
 from .design import ARMS, COST_PER_PAIR, StudyDesign, load_design
@@ -134,6 +135,12 @@ class Verdict(_Strict):
     # Added with retrospective integrations (2026-12-05): the promotion records whose combined change this
     # study measured head to head. () in every other verdict. Such a verdict never backs a promotion.
     retrospective: tuple[str, ...] = ()
+    # Added with confirming A/As (2026-12-05): the failed A/A this one reconfirms, and the interval of both
+    # A/As' pairs pooled. None in every other verdict.
+    reconfirms: str | None = None
+    pooled_n: int | None = None
+    pooled_ci_low: float | None = None
+    pooled_ci_high: float | None = None
 
     def sha256(self) -> str:
         return canonical_sha256(self.model_dump(mode="json"))
@@ -436,6 +443,17 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
     problems += integration_problems(store, design, revision=revision, grader_version=grader_version,
                                      evaluator_version=version)
 
+    pooled: tuple[int, tuple[float, float] | None] | None = None
+    if design.reconfirms is not None:
+        # A confirming A/A: the failed A/A must have been investigated, and both A/As pooled must pass too.
+        problems += reconfirm_problems(store, design, revision=revision, before=before)
+        earlier = [t - c for c, t in _Evidence(store, design.reconfirms, version).outcomes]
+        both = earlier + diffs
+        pooled = (len(both), bootstrap_ci(both, confidence=design.confidence, samples=design.bootstrap_samples,
+                                          seed=design.bootstrap_seed))
+        if pooled[1] is not None and not pooled[1][0] <= 0 <= pooled[1][1]:
+            problems += [AA_BLOCK, POOLED_BLOCK]
+
     mean = statistics.fmean(diffs) if diffs else None
     ci = bootstrap_ci(diffs, confidence=design.confidence, samples=design.bootstrap_samples, seed=design.bootstrap_seed)
     decision, reasons = decide(kind=design.kind, problems=sorted(set(problems)), n=len(diffs),
@@ -461,6 +479,9 @@ def compute_verdict(store: Store, study_id: str, *, evaluator_version: str | Non
         setup_rerun=ev.reruns[-1].id if ev.reruns else None,
         supersedes_sha256=ev.reruns[-1].reopens_sha256 if ev.reruns else None,
         confirms=design.confirms, retrospective=design.retrospective,
+        reconfirms=design.reconfirms, pooled_n=pooled[0] if pooled else None,
+        pooled_ci_low=pooled[1][0] if pooled and pooled[1] else None,
+        pooled_ci_high=pooled[1][1] if pooled and pooled[1] else None,
     )
 
 

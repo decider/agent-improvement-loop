@@ -67,7 +67,7 @@ def test_a_design_without_confirms_hashes_as_before():
     d = design(study_id="int1", kind="integration")
     data = d.model_dump(mode="json")
     assert data.pop("confirms") is None
-    data.pop("retrospective")  # added later still, also left out at its default
+    data.pop("retrospective"), data.pop("reconfirms")  # added later still, also left out at their defaults
     data.pop("power")  # at its default, left out as before
     assert d.sha256() == canonical_sha256(data)
 

@@ -52,7 +52,7 @@ def test_retrospective_rules():
 def test_a_design_without_retrospective_hashes_as_before():
     d = design(study_id="int1", kind="integration")
     data = d.model_dump(mode="json")
-    assert data.pop("retrospective") == [] and data.pop("confirms") is None
+    assert data.pop("retrospective") == [] and data.pop("confirms") is None and data.pop("reconfirms") is None
     data.pop("power")
     assert d.sha256() == canonical_sha256(data)
 

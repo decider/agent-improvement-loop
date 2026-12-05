@@ -28,7 +28,7 @@ LEGACY = "legacy"  # validation context for designs stored before min_effect was
 # Fields added after designs were first stored: left out of the hash while at their default,
 # so a design stored earlier keeps its registered hash.
 _LATER_FIELDS: dict[str, Any] = {"power": POWER, "harm_margin": None, "integrates": [], "levers": [],
-                                 "confirms": None, "retrospective": []}
+                                 "confirms": None, "retrospective": [], "reconfirms": None}
 
 
 class _Strict(BaseModel):
@@ -90,6 +90,9 @@ class StudyDesign(_Strict):
                                            "Control reverts every changed key (base_config), treatment is the current "
                                            "product. Decided by the A/B rule; never cited by a promotion (since "
                                            "2026-12-05).")
+    reconfirms: str | None = Field(default=None, description="aa only: the failed A/A this fresh A/A reconfirms after "
+                                   "a recorded investigation; it passes only if its own interval and the pooled "
+                                   "interval of both include zero (since 2026-12-05).")
     power: float = Field(default=POWER, ge=POWER, lt=1, description="Chance of detecting min_effect. Only stricter.")
     guardrails: tuple[Guardrail, ...]
     sample_floor: int = Field(ge=1)
@@ -124,6 +127,9 @@ class StudyDesign(_Strict):
             raise ValueError("levers must be unique")
         if self.kind != "integration" and (self.harm_margin is not None or self.integrates or self.retrospective):
             raise ValueError("harm_margin, integrates and retrospective belong to integration designs only")
+        if self.reconfirms is not None and (self.kind != "aa" or self.reconfirms == self.study_id):
+            raise ValueError("reconfirms belongs to A/A designs only and names another study: the failed A/A "
+                             "this one reconfirms")
         if self.retrospective:
             if self.integrates or self.confirms is not None or self.harm_margin is not None:
                 raise ValueError("a retrospective integration names promotions, not integrates, confirms or "
